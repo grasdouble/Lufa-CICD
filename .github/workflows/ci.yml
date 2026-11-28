@@ -71,6 +71,8 @@ jobs:
           fi
       - name: Test action behavior and release automation
         run: node --test actions/*/__tests__/*.test.mjs scripts/__tests__/*.test.mjs
+      - name: Test the organization Dependabot reviewer policy
+        run: ruby scripts/dependabot_reviewer_test.rb
 
   release-actions:
     name: Release actions

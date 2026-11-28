@@ -1,0 +1,70 @@
+require 'minitest/autorun'
+require_relative 'dependabot_reviewer'
+
+class DependabotReviewerTest < Minitest::Test
+  def test_requires_success_from_the_expected_app_on_the_current_commit
+    checks = [check('Check-lint'), check('validate-changesets')]
+    assert DependabotReviewer.checks_passed?(checks, 'head')
+    refute DependabotReviewer.checks_passed?(checks.take(1), 'head')
+    refute DependabotReviewer.checks_passed?([checks.first, checks.last.merge('head_sha' => 'old')], 'head')
+    refute DependabotReviewer.checks_passed?([checks.first, checks.last.merge('conclusion' => 'skipped')], 'head')
+    refute DependabotReviewer.checks_passed?([checks.first, checks.last.merge('app' => { 'id' => 1 })], 'head')
+  end
+
+  def test_requires_review_and_exactly_the_supported_strict_checks
+    contexts = %w[Check-lint validate-changesets].map { |name| { 'context' => name, 'integration_id' => 15_368 } }
+    pr = { 'type' => 'pull_request', 'parameters' => { 'required_approving_review_count' => 1 } }
+    ci = { 'type' => 'required_status_checks', 'parameters' => {
+      'strict_required_status_checks_policy' => true, 'required_status_checks' => contexts
+    } }
+    assert DependabotReviewer.protected?([pr, ci])
+    refute DependabotReviewer.protected?([ci])
+    contexts << { 'context' => 'new-required-check', 'integration_id' => 15_368 }
+    refute DependabotReviewer.protected?([pr, ci])
+  end
+
+  def test_leaves_requested_changes_stale_heads_and_duplicate_reviews_alone
+    review = { 'state' => 'APPROVED', 'author' => { 'id' => 'BOT_kgDOFZnlZg' }, 'commit' => { 'oid' => 'head' } }
+    pr = { 'headRefOid' => 'head', 'reviewDecision' => 'REVIEW_REQUIRED', 'mergeStateStatus' => 'BLOCKED',
+           'latestOpinionatedReviews' => { 'nodes' => [], 'pageInfo' => { 'hasNextPage' => false } } }
+    assert DependabotReviewer.needs_approval?(pr, 'head')
+    refute DependabotReviewer.needs_approval?(pr, 'old')
+    refute DependabotReviewer.needs_approval?(pr.merge('reviewDecision' => 'CHANGES_REQUESTED'), 'head')
+    pr['latestOpinionatedReviews']['nodes'] << review
+    refute DependabotReviewer.needs_approval?(pr, 'head')
+    review['commit']['oid'] = 'old'
+    assert DependabotReviewer.needs_approval?(pr, 'head')
+  end
+
+  def test_uses_resolved_versions_and_rejects_an_unlisted_or_major_update
+    updates = [{ 'dependency-name' => 'tool', 'dependency-type' => 'direct:development', 'dependency-version' => '4.2.3' }]
+    before = lock('tool' => '4.1.17(peer@1.0.0)', 'other' => '1.2.3')
+    assert DependabotReviewer.eligible_versions?(updates, before, lock('tool' => '4.3.5', 'other' => '1.2.3'))
+    refute DependabotReviewer.eligible_versions?(updates, before, lock('tool' => '5.0.0', 'other' => '1.2.3'))
+    refute DependabotReviewer.eligible_versions?(updates, before, lock('tool' => '4.3.5', 'other' => '1.2.4'))
+    refute DependabotReviewer.eligible_versions?(updates, lock('tool' => '0.1.0'), lock('tool' => '0.1.1'))
+  end
+
+  def test_accepts_only_the_generated_changeset_as_a_followup
+    update = { 'sha' => 'update', 'author' => { 'login' => 'dependabot[bot]' }, 'parents' => [{ 'sha' => 'base' }],
+               'commit' => { 'verification' => { 'verified' => true } },
+               'files' => [{ 'filename' => 'pnpm-lock.yaml', 'status' => 'modified' }] }
+    changeset = { 'sha' => 'head', 'author' => { 'login' => 'github-actions[bot]' }, 'parents' => [{ 'sha' => 'update' }],
+                  'files' => [{ 'filename' => '.changeset/dependabot-pr-326.md', 'status' => 'added' }] }
+    assert DependabotReviewer.dependency_commit([update, changeset], 'base', 'head', 326, 2)
+    refute DependabotReviewer.dependency_commit([update, changeset], 'base', 'head', 325, 2)
+    refute DependabotReviewer.dependency_commit([update, changeset], 'old', 'head', 326, 2)
+    refute DependabotReviewer.dependency_commit([update, changeset], 'base', 'head', 326, 3)
+  end
+
+  private
+
+  def check(name)
+    { 'name' => name, 'app' => { 'id' => 15_368 }, 'head_sha' => 'head', 'status' => 'completed', 'conclusion' => 'success' }
+  end
+
+  def lock(dependencies)
+    YAML.dump('importers' => { '.' => { 'packageManagerDependencies' => {} } }) +
+      YAML.dump('importers' => { 'packages/app' => { 'devDependencies' => dependencies.transform_values { |version| { 'version' => version } } } })
+  end
+end

@@ -20,7 +20,8 @@
 The catalogue exposes actions called from `jobs.<job>.steps`. Consumers choose
 triggers, runners, matrices, permissions, environments, timeouts and concurrency.
 Document those requirements in each action's README. Workflows under `.github/`
-validate and release this repository itself.
+validate and release this repository or operate organization automation from
+this repository's trusted default branch.
 
 An action runs in the calling project's workspace. Load bundled scripts through
 `github.action_path`. To call another catalogue action, use its remote path with
@@ -86,6 +87,39 @@ functional change, call the component from a test project using the SHA of the
 pushed branch to check paths, permissions and secrets in the caller's context.
 
 After validation, follow the [release procedure](docs/versioning.md).
+
+## Run the central Dependabot reviewer
+
+`Organization Dependabot reviewer` approves eligible pull requests; it never
+merges them. Only `grasdouble/Lufa-Core` is enabled for the pilot. A scheduled
+run checks the selected PR twice an hour. Use **Run workflow** on `main` to
+check it immediately.
+
+1. Keep `Grasdouble-Dependabot-reviewer` installed on the organization. Give
+   the app **Pull requests: Read and write**, **Contents: Read-only**, and
+   **Checks: Read-only**, with default metadata access. Accept the new read
+   permissions for the installation. Do not grant write access to contents or
+   add the app to any ruleset bypass list.
+2. In **Lufa-CICD**, create the Actions environment `dependabot-reviewer` with a
+   deployment branch rule for `main` only. Store the app's existing private key
+   as its environment secret `DEPENDABOT_REVIEWER_ENV_PRIVATE_KEY`. Remove
+   redundant copies of the key from repository or organization Actions secrets;
+   the consumer never needs it.
+3. In **Lufa-CICD**, set the repository Actions variables
+   `DEPENDABOT_REVIEWER_CLIENT_ID` to the app's Client ID and
+   `DEPENDABOT_REVIEWER_LUFA_CORE_PR` to one eligible PR number. In **Lufa-Core**,
+   set `DEPENDABOT_AUTOMATION` to the same number if its merge workflow should
+   act on the approval. Remove the central PR variable to stop new approvals.
+4. Deploy the consumer's merge-only workflow before enabling the central
+   reviewer. After both checks pass, verify the app approved the current SHA.
+   If GitHub does not count that review, leave the PR open; the ruleset still
+   governs the merge.
+
+The reviewer checks the signed Dependabot commit, the resolved pnpm versions,
+branch freshness, required checks and review status via GitHub. It never
+checks out dependency branches or runs their code. Additional repositories
+require a reviewed workflow change defining their target, protections and
+dependency policy, not another copy of the key.
 
 ## Agent rules
 

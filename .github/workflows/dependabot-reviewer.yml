@@ -1,0 +1,48 @@
+name: Organization Dependabot reviewer
+
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependabot-reviewer
+  cancel-in-progress: false
+
+jobs:
+  approve-lufa-core:
+    if: >-
+      github.repository == 'grasdouble/Lufa-CICD' &&
+      github.ref == 'refs/heads/main' &&
+      vars.DEPENDABOT_REVIEWER_CLIENT_ID != '' &&
+      vars.DEPENDABOT_REVIEWER_LUFA_CORE_PR != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: dependabot-reviewer
+    steps:
+      - name: Checkout trusted reviewer code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Create a token limited to Lufa-Core
+        id: reviewer
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.DEPENDABOT_REVIEWER_CLIENT_ID }}
+          private-key: ${{ secrets.DEPENDABOT_REVIEWER_ENV_PRIVATE_KEY }}
+          owner: grasdouble
+          repositories: Lufa-Core
+          permission-checks: read
+          permission-contents: read
+          permission-pull-requests: write
+      - name: Review the selected Dependabot pull request
+        run: ruby scripts/dependabot_reviewer.rb
+        env:
+          GH_TOKEN: ${{ steps.reviewer.outputs.token }}
+          REVIEWER_APP_SLUG: ${{ steps.reviewer.outputs.app-slug }}
+          REVIEWER_PR_NUMBER: ${{ vars.DEPENDABOT_REVIEWER_LUFA_CORE_PR }}
+          REVIEWER_REPOSITORY: grasdouble/Lufa-Core
