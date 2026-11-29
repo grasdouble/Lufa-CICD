@@ -91,15 +91,16 @@ After validation, follow the [release procedure](docs/versioning.md).
 ## Run the central Dependabot reviewer
 
 `Organization Dependabot reviewer` approves eligible pull requests; it never
-merges them. Only `grasdouble/Lufa-Core` is enabled. A scheduled run discovers
-its open Dependabot PRs twice an hour. Use **Run workflow** on `main` to check
-them immediately.
+merges them. The scheduled run discovers open Dependabot PRs in Lufa-Core and
+Lufa-Design-System twice an hour, with a token limited to one repository per
+job. Use **Run workflow** on `main` to check them immediately.
 
-1. Keep `Grasdouble-Dependabot-reviewer` installed on the organization. Give
-   the app **Pull requests: Read and write**, **Contents: Read-only**, and
-   **Checks: Read-only**, with default metadata access. Accept the new read
-   permissions for the installation. Do not grant write access to contents or
-   add the app to any ruleset bypass list.
+1. Install `Grasdouble-Dependabot-reviewer` on the enabled repositories. GitHub
+   only counts its reviews when the installation has **Contents: Read and
+   write**, plus **Pull requests: Read and write**. It also needs **Checks:
+   Read-only** and default metadata access. The workflow requests a token
+   with **Contents: Read-only** and no bypass. Restrict the installation to
+   opted-in repositories because the private key can mint broader tokens.
 2. In **Lufa-CICD**, create the Actions environment `dependabot-reviewer` with a
    deployment branch rule for `main` only. Store the app's existing private key
    as its environment secret `DEPENDABOT_REVIEWER_ENV_PRIVATE_KEY`. Remove
@@ -108,15 +109,19 @@ them immediately.
 3. Deploy the consumer's merge-only workflow, then set the repository Actions
    variable `DEPENDABOT_REVIEWER_CLIENT_ID` in **Lufa-CICD** to the app's Client
    ID. No PR number is configured in either repository.
-4. After both checks pass on an eligible PR, verify that the app approved the
-   current SHA. If GitHub does not count that review, the ruleset keeps the PR
-   open. Disable the central workflow to pause new approvals.
+4. After all required checks pass on an eligible PR, verify that the app
+   approved the current SHA. If GitHub does not count that review, the ruleset
+   keeps the PR open. Disable the central workflow to pause new approvals.
 
 The reviewer checks the signed Dependabot commit, the resolved pnpm versions,
 branch freshness, required checks and review status via GitHub. It never
 checks out dependency branches or runs their code. Additional repositories
 require a reviewed workflow change defining their target, protections and
 dependency policy, not another copy of the key.
+
+Lufa-Design-System requires `DS Packages CI` and `Playwright Component Tests`
+in addition to the `Check-lint` and `validate-changesets` checks used by
+Lufa-Core. All four must pass on the same commit.
 
 For direct npm dependencies, stable patches and minors at `1.0.0` and above
 qualify; `0.x` only qualifies for stable patches. Every update in a group

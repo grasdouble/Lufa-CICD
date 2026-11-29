@@ -21,7 +21,7 @@ class DependabotReviewerTest < Minitest::Test
     end
     selected = []
     reviewer.stub(:gh, gh) do
-      reviewer.stub(:approve, ->(repo, number) { selected << [repo, number] }) do
+      reviewer.stub(:approve, ->(repo, number, _required_checks) { selected << [repo, number] }) do
         reviewer.run(repository, 'grasdouble-dependabot-reviewer')
       end
     end
@@ -30,11 +30,12 @@ class DependabotReviewerTest < Minitest::Test
 
   def test_requires_success_from_the_expected_app_on_the_current_commit
     checks = [check('Check-lint'), check('validate-changesets')]
-    assert DependabotReviewer.checks_passed?(checks, 'head')
-    refute DependabotReviewer.checks_passed?(checks.take(1), 'head')
-    refute DependabotReviewer.checks_passed?([checks.first, checks.last.merge('head_sha' => 'old')], 'head')
-    refute DependabotReviewer.checks_passed?([checks.first, checks.last.merge('conclusion' => 'skipped')], 'head')
-    refute DependabotReviewer.checks_passed?([checks.first, checks.last.merge('app' => { 'id' => 1 })], 'head')
+    required = %w[Check-lint validate-changesets]
+    assert DependabotReviewer.checks_passed?(checks, 'head', required)
+    refute DependabotReviewer.checks_passed?(checks.take(1), 'head', required)
+    refute DependabotReviewer.checks_passed?([checks.first, checks.last.merge('head_sha' => 'old')], 'head', required)
+    refute DependabotReviewer.checks_passed?([checks.first, checks.last.merge('conclusion' => 'skipped')], 'head', required)
+    refute DependabotReviewer.checks_passed?([checks.first, checks.last.merge('app' => { 'id' => 1 })], 'head', required)
   end
 
   def test_requires_review_and_exactly_the_supported_strict_checks
@@ -43,10 +44,32 @@ class DependabotReviewerTest < Minitest::Test
     ci = { 'type' => 'required_status_checks', 'parameters' => {
       'strict_required_status_checks_policy' => true, 'required_status_checks' => contexts
     } }
-    assert DependabotReviewer.protected?([pr, ci])
-    refute DependabotReviewer.protected?([ci])
+    required = %w[Check-lint validate-changesets]
+    assert DependabotReviewer.protected?([pr, ci], required)
+    refute DependabotReviewer.protected?([ci], required)
+    code_owner_rule = { 'type' => 'pull_request', 'parameters' => { 'require_code_owner_review' => true } }
+    refute DependabotReviewer.protected?([pr, ci, code_owner_rule], required)
     contexts << { 'context' => 'new-required-check', 'integration_id' => 15_368 }
-    refute DependabotReviewer.protected?([pr, ci])
+    refute DependabotReviewer.protected?([pr, ci], required)
+  end
+
+  def test_design_system_approval_requires_the_two_additional_ci_results
+    required = DependabotReviewer::REPOSITORY_CHECKS.fetch('grasdouble/Lufa-Design-System')
+    common = %w[Check-lint validate-changesets].map { |name| check(name) }
+    refute DependabotReviewer.checks_passed?(common, 'head', required)
+    common << check('DS Packages CI')
+    refute DependabotReviewer.checks_passed?(common, 'head', required)
+    assert DependabotReviewer.checks_passed?(common + [check('Playwright Component Tests')], 'head', required)
+  end
+
+  def test_importer_versions_do_not_depend_on_parsing_package_registry_urls
+    package_entries = <<~YAML
+      packages:
+        '@grasdouble/tool@1.0.0':
+          resolution: {tarball: https://npm.pkg.github.com/download/@grasdouble/tool/1.0.0/snapshot}
+    YAML
+    assert_equal '1.0.0', DependabotReviewer.direct_versions(lock('tool' => '1.0.0') + package_entries)
+                                           .fetch(['packages/app', 'devDependencies', 'tool'])
   end
 
   def test_leaves_requested_changes_stale_heads_and_duplicate_reviews_alone

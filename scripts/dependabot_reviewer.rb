@@ -10,28 +10,32 @@ module DependabotReviewer
   DEPENDABOT = 'dependabot[bot]'.freeze
   ACTIONS_BOT = 'github-actions[bot]'.freeze
   ACTIONS_APP_ID = 15_368
-  REQUIRED_CHECKS = %w[Check-lint validate-changesets].freeze
+  CORE_CHECKS = %w[Check-lint validate-changesets].freeze
+  REPOSITORY_CHECKS = {
+    'grasdouble/Lufa-Core' => CORE_CHECKS,
+    'grasdouble/Lufa-Design-System' => (CORE_CHECKS + ['DS Packages CI', 'Playwright Component Tests']).freeze
+  }.freeze
   SECTIONS = %w[dependencies devDependencies optionalDependencies].freeze
   DIRECT_TYPES = %w[direct:production direct:development].freeze
   VERSION = /\A(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\z/
   MANIFEST = %r{\A(?:packages/(?:[^/]+/)+)?package\.json\z}
 
-  def self.protected?(rules)
-    return false unless rules.any? do |rule|
-      rule['type'] == 'pull_request' && rule.dig('parameters', 'required_approving_review_count').to_i.positive?
-    end
+  def self.protected?(rules, required_checks)
+    reviews = rules.select { |rule| rule['type'] == 'pull_request' }.map { |rule| rule.fetch('parameters') }
+    return false unless reviews.any? { |rule| rule['required_approving_review_count'].to_i.positive? }
+    return false if reviews.any? { |rule| rule['require_code_owner_review'] }
 
     contexts = rules.select { |rule| rule['type'] == 'required_status_checks' }
                     .map { |rule| rule.fetch('parameters') }
-    expected = REQUIRED_CHECKS.map { |name| [name, ACTIONS_APP_ID] }
+    expected = required_checks.map { |name| [name, ACTIONS_APP_ID] }
     all_checks = contexts.flat_map { |rule| rule.fetch('required_status_checks') }.map { |check| check.values_at('context', 'integration_id') }
     strict_checks = contexts.select { |rule| rule['strict_required_status_checks_policy'] == true }
                             .flat_map { |rule| rule.fetch('required_status_checks') }.map { |check| check.values_at('context', 'integration_id') }
     (all_checks - expected).empty? && (expected - strict_checks).empty?
   end
 
-  def self.checks_passed?(checks, sha)
-    REQUIRED_CHECKS.all? do |name|
+  def self.checks_passed?(checks, sha, required_checks)
+    required_checks.all? do |name|
       check = checks.find { |entry| entry['name'] == name && entry.dig('app', 'id') == ACTIONS_APP_ID }
       check && check.values_at('head_sha', 'status', 'conclusion') == [sha, 'completed', 'success']
     end
@@ -77,9 +81,10 @@ module DependabotReviewer
   end
 
   def self.direct_versions(lock)
-    # pnpm 12 puts package-manager and workspace data in separate YAML documents.
-    lock.split(/^---[ \t]*\r?$/).reject { |document| document.strip.empty? }.each_with_object({}) do |document, versions|
-      YAML.safe_load(document).fetch('importers').each do |path, importer|
+    # pnpm can emit multiple documents. Parse only the top-level importer blocks,
+    # not unrelated package records containing pnpm-specific registry URLs.
+    lock.scan(/^importers:[ \t]*\r?\n(?:[ \t][^\r\n]*(?:\r?\n|\z)|\r?\n)*/).each_with_object({}) do |block, versions|
+      YAML.safe_load(block).fetch('importers').each do |path, importer|
         SECTIONS.each do |section|
           importer.fetch(section, {}).each do |name, dependency|
             versions[[path, section, name]] = dependency.fetch('version').split('(', 2).first
@@ -142,16 +147,17 @@ module DependabotReviewer
   def self.run(repository, slug)
     abort 'Unexpected reviewer GitHub App.' unless slug == SLUG
 
+    required_checks = REPOSITORY_CHECKS.fetch(repository)
     rules = api(repository, 'rules/branches/main?per_page=100')
-    abort 'Target does not require the expected approval and strict CI checks.' unless protected?(rules)
+    abort 'Target does not require the expected approval and strict CI checks.' unless protected?(rules, required_checks)
 
     pages = api(repository, 'pulls?state=open&base=main&per_page=100', '--paginate', '--slurp')
     pages.flatten(1).each do |pr|
-      approve(repository, pr.fetch('number')) if target?(pr, repository)
+      approve(repository, pr.fetch('number'), required_checks) if target?(pr, repository)
     end
   end
 
-  def self.approve(repository, number)
+  def self.approve(repository, number, required_checks)
     path = "pulls/#{number}"
     pr = api(repository, path)
     return unless target?(pr, repository) && (1..2).cover?(pr['commits'])
@@ -160,7 +166,7 @@ module DependabotReviewer
     return puts 'The current commit does not need an automatic approval.' unless needs_approval?(review_state(repository, number), sha)
 
     checks = api(repository, "commits/#{sha}/check-runs?filter=latest&per_page=100").fetch('check_runs')
-    return puts 'Required checks have not passed for the current commit.' unless checks_passed?(checks, sha)
+    return puts 'Required checks have not passed for the current commit.' unless checks_passed?(checks, sha, required_checks)
 
     base = api(repository, 'git/ref/heads/main').dig('object', 'sha')
     commits = api(repository, "#{path}/commits").map { |commit| api(repository, "commits/#{commit.fetch('sha')}") }
