@@ -32,13 +32,13 @@ export function getAffectedPackages({ workspaces, changedFiles }) {
   return [...affected].sort();
 }
 
-export function buildChangeset(packages) {
+export function buildChangeset(packages, description = 'Dependency updates') {
   return [
     '---',
     ...[...new Set(packages)].sort().map((name) => `${JSON.stringify(name)}: patch`),
     '---',
     '',
-    'Dependency updates',
+    description,
     '',
   ].join('\n');
 }
@@ -121,7 +121,16 @@ function commitAndPush({ cwd, paths, headBranch, githubToken }) {
   return { changed: true, commitSha: runGit(cwd, ['rev-parse', 'HEAD']) };
 }
 
-export function runDependabotChangeset({ cwd, baseSha, headSha, headBranch, pullRequestNumber, githubToken }) {
+export function runDependabotChangeset({
+  cwd,
+  baseSha,
+  headSha,
+  headBranch,
+  pullRequestNumber,
+  githubToken,
+  releasePackages = [],
+  description,
+}) {
   if (!/^[0-9a-f]{7,64}$/i.test(baseSha) || !/^[0-9a-f]{7,64}$/i.test(headSha)) {
     throw new Error('Both base-sha and head-sha must be valid Git commit SHAs.');
   }
@@ -134,10 +143,14 @@ export function runDependabotChangeset({ cwd, baseSha, headSha, headBranch, pull
   if (runGit(cwd, ['status', '--porcelain'])) throw new Error('The checked out worktree must be clean.');
 
   const changedFiles = readChangedFiles(cwd, baseSha, headSha);
-  const affectedPackages = getAffectedPackages({
-    workspaces: readWorkspaces(cwd),
-    changedFiles,
-  });
+  const workspaces = readWorkspaces(cwd);
+  const affectedPackages = getAffectedPackages({ workspaces, changedFiles });
+  const releasable = new Set(releasePackages);
+  for (const name of releasable) {
+    if (!workspaces.some((workspace) => workspace.path !== '.' && workspace.name === name)) {
+      throw new Error(`Unknown release workspace package: ${name}`);
+    }
+  }
   const changesetFile = affectedPackages.length > 0
     ? `.changeset/dependabot-pr-${pullRequestNumber}.md`
     : '';
@@ -153,7 +166,8 @@ export function runDependabotChangeset({ cwd, baseSha, headSha, headBranch, pull
 
   const pathsToCommit = [];
   const changesetPath = resolve(cwd, changesetFile);
-  const changesetContent = buildChangeset(affectedPackages);
+  const packages = releasable.size ? affectedPackages.filter((name) => releasable.has(name)) : affectedPackages;
+  const changesetContent = buildChangeset(packages, description);
   if (!existsSync(changesetPath) || readFileSync(changesetPath, 'utf8') !== changesetContent) {
     writeFileSync(changesetPath, changesetContent);
     pathsToCommit.push(changesetFile);
@@ -183,6 +197,8 @@ async function main() {
     headBranch: process.env.HEAD_BRANCH ?? '',
     pullRequestNumber: process.env.PULL_REQUEST_NUMBER ?? '',
     githubToken: process.env.DEPENDABOT_GITHUB_TOKEN ?? '',
+    releasePackages: (process.env.RELEASE_PACKAGES ?? '').split(/\s+/).filter(Boolean),
+    description: process.env.CHANGESET_DESCRIPTION?.trim() || undefined,
   });
   writeOutput('affected-packages', result.affectedPackages);
   writeOutput('changeset-file', result.changesetFile);

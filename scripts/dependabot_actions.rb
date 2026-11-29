@@ -3,17 +3,12 @@ require 'net/http'
 require 'psych'
 
 module DependabotActions
-  REPOSITORY = 'grasdouble/Lufa-Design-System'.freeze
   BRANCH_PREFIX = 'dependabot/github_actions/'.freeze
-  ALLOWED_USES = {
-    '.github/workflows/codeql.yml' => %w[github/codeql-action/init github/codeql-action/analyze].freeze,
-    '.github/workflows/ds-tools-docusaurus-update-changelog-docs.yml' => %w[peter-evans/create-pull-request].freeze
-  }.freeze
   VERSION = /\A(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\z/
   USES = %r{\A( *(?:- +)?uses: +)([\w.-]+/[\w.-]+(?:/[\w.-]+)*)@([a-f0-9]{40})( *(?:\#[^\r\n]*)?\r?\n?)\z}
   UPDATE = /\AUpdates `([^`]+)` from (\S+) to (\S+)\n?\z/
 
-  def self.eligible?(commits, base, head, changed_files, load_workflow:, tag_sha: method(:public_tag_sha))
+  def self.eligible?(commits, base, head, changed_files, allowlist:, load_workflow:, tag_sha: method(:public_tag_sha))
     return false unless commits.length == 1
 
     commit = commits.first
@@ -23,7 +18,7 @@ module DependabotActions
 
     files = commit.fetch('files')
     return false unless files.length == changed_files && !files.empty? && files.all? do |file|
-      file['status'] == 'modified' && ALLOWED_USES.key?(file['filename'])
+      file['status'] == 'modified' && allowlist.key?(file['filename'])
     end
 
     versions = patch_versions(commit.dig('commit', 'message'))
@@ -34,7 +29,7 @@ module DependabotActions
       path = file.fetch('filename')
       before = load_workflow.call(path, base)
       after = load_workflow.call(path, head)
-      changes = changed_pins(before, after, ALLOWED_USES.fetch(path))
+      changes = changed_pins(before, after, allowlist.fetch(path))
       return false unless changes && !changes.empty?
 
       changes.each do |name, old_sha, new_sha|

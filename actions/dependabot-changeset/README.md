@@ -25,6 +25,8 @@ commits that should be preserved.
 | `head-branch` | Yes | PR branch to push the Changeset commit to. |
 | `pull-request-number` | Yes | Positive PR number used in the stable filename. |
 | `github-token` | Yes | Token that can push commits to the PR branch. |
+| `release-packages` | No | Space-separated workspace packages allowed to receive a patch bump. Defaults to all affected packages. If none of the affected packages are listed, the action generates an empty no-bump Changeset. |
+| `changeset-description` | No | Changeset body, including any repository-specific formatting. Defaults to `Dependency updates`. |
 
 ## Outputs
 

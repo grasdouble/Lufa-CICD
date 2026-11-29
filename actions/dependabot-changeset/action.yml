@@ -17,6 +17,12 @@ inputs:
   github-token:
     description: Token with permission to push commits to the pull request branch.
     required: true
+  release-packages:
+    description: Space-separated workspace packages allowed to receive patch bumps. Omit to include all affected packages.
+    required: false
+  changeset-description:
+    description: Changeset body. Defaults to Dependency updates.
+    required: false
 
 outputs:
   affected-packages:
@@ -44,5 +50,7 @@ runs:
         HEAD_BRANCH: ${{ inputs.head-branch }}
         PULL_REQUEST_NUMBER: ${{ inputs.pull-request-number }}
         DEPENDABOT_GITHUB_TOKEN: ${{ inputs.github-token }}
+        RELEASE_PACKAGES: ${{ inputs.release-packages }}
+        CHANGESET_DESCRIPTION: ${{ inputs.changeset-description }}
         GITHUB_WORKSPACE: ${{ github.workspace }}
       run: node "$GITHUB_ACTION_PATH/dependabot-changeset.mjs"

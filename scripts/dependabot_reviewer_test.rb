@@ -54,7 +54,7 @@ class DependabotReviewerTest < Minitest::Test
   end
 
   def test_design_system_approval_requires_the_two_additional_ci_results
-    required = DependabotReviewer::REPOSITORY_CHECKS.fetch('grasdouble/Lufa-Design-System')
+    required = DependabotReviewer::REPOSITORIES.fetch('grasdouble/Lufa-Design-System').fetch('required_checks')
     common = %w[Check-lint validate-changesets].map { |name| check(name) }
     refute DependabotReviewer.checks_passed?(common, 'head', required)
     common << check('DS Packages CI')
@@ -142,8 +142,8 @@ class DependabotReviewerTest < Minitest::Test
     refute action_patch?(followup: true)
   end
 
-  def test_actions_pilot_does_not_enable_lufa_core
-    ['grasdouble/Lufa-Core', 'grasdouble/Lufa-Design-System'].each do |repo|
+  def test_actions_pilot_is_enabled_only_for_design_system
+    ['grasdouble/Lufa-Core', 'grasdouble/Kitia', 'grasdouble/Lufa-Design-System'].each do |repo|
       pr = {
         'state' => 'open', 'draft' => false, 'user' => { 'login' => 'dependabot[bot]' },
         'base' => { 'ref' => 'main' },
@@ -182,7 +182,8 @@ class DependabotReviewerTest < Minitest::Test
     commits = followup ? [commit, { 'sha' => 'automation' }] : [commit]
     load_workflow = ->(path, ref) { { [file, 'base'] => before, [file, 'head'] => after }.fetch([path, ref]) }
     tags = { ['github/codeql-action', '4.39.3'] => old_tag, ['github/codeql-action', version] => new_tag }
-    DependabotActions.eligible?(commits, 'base', followup ? 'automation' : 'head', 1,
+    allowlist = DependabotReviewer::REPOSITORIES.fetch('grasdouble/Lufa-Design-System').fetch('actions')
+    DependabotActions.eligible?(commits, 'base', followup ? 'automation' : 'head', 1, allowlist: allowlist,
                                 load_workflow: load_workflow, tag_sha: ->(repo, tag) { tags.fetch([repo, tag], nil) })
   end
 

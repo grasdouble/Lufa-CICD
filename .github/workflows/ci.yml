@@ -73,6 +73,8 @@ jobs:
         run: node --test actions/*/__tests__/*.test.mjs scripts/__tests__/*.test.mjs
       - name: Test the organization Dependabot reviewer policy
         run: ruby scripts/dependabot_reviewer_test.rb
+      - name: Test the shared Dependabot merge policy
+        run: ruby scripts/dependabot_merge_test.rb
 
   release-actions:
     name: Release actions

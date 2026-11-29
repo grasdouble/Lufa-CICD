@@ -11,20 +11,24 @@ module DependabotReviewer
   DEPENDABOT = 'dependabot[bot]'.freeze
   ACTIONS_BOT = 'github-actions[bot]'.freeze
   ACTIONS_APP_ID = 15_368
-  CORE_CHECKS = %w[Check-lint validate-changesets].freeze
-  REPOSITORY_CHECKS = {
-    'grasdouble/Lufa-Core' => CORE_CHECKS,
-    'grasdouble/Lufa-Design-System' => (CORE_CHECKS + ['DS Packages CI', 'Playwright Component Tests']).freeze
-  }.freeze
+  REPOSITORIES = JSON.parse(File.read(File.join(__dir__, 'dependabot-repositories.json'))).freeze
   SECTIONS = %w[dependencies devDependencies optionalDependencies].freeze
   DIRECT_TYPES = %w[direct:production direct:development].freeze
   VERSION = /\A(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\z/
   MANIFEST = %r{\A(?:packages/(?:[^/]+/)+)?package\.json\z}
 
-  def self.protected?(rules, required_checks)
+  def self.protected?(rules, required_checks, fresh_reviews: false)
+    return false if required_checks.empty?
+
     reviews = rules.select { |rule| rule['type'] == 'pull_request' }.map { |rule| rule.fetch('parameters') }
     return false unless reviews.any? { |rule| rule['required_approving_review_count'].to_i.positive? }
     return false if reviews.any? { |rule| rule['require_code_owner_review'] }
+    if fresh_reviews
+      return false unless reviews.any? do |rule|
+        rule['required_approving_review_count'].to_i.positive? &&
+          rule['require_last_push_approval'] && rule['dismiss_stale_reviews_on_push'] && rule['required_review_thread_resolution']
+      end
+    end
 
     contexts = rules.select { |rule| rule['type'] == 'required_status_checks' }
                     .map { |rule| rule.fetch('parameters') }
@@ -53,7 +57,7 @@ module DependabotReviewer
     end
   end
 
-  def self.dependency_commit(commits, base, head, number, changed_files)
+  def self.dependency_commit(commits, base, head, number, changed_files, extra_manifests: [])
     return unless (1..2).cover?(commits.length) && commits.last['sha'] == head
 
     update, changeset = commits
@@ -63,7 +67,7 @@ module DependabotReviewer
     files = update.fetch('files')
     return unless files.any? { |file| file['filename'] == 'pnpm-lock.yaml' } && files.all? do |file|
       name = file.fetch('filename')
-      file['status'] == 'modified' && (name == 'pnpm-lock.yaml' || MANIFEST.match?(name))
+      file['status'] == 'modified' && (name == 'pnpm-lock.yaml' || MANIFEST.match?(name) || extra_manifests.include?(name))
     end
 
     if changeset
@@ -128,7 +132,7 @@ module DependabotReviewer
             mergeStateStatus
             latestOpinionatedReviews(first: 100) {
               pageInfo { hasNextPage }
-              nodes { state author { ... on Bot { id } } commit { oid } }
+              nodes { state authorCanPushToRepository author { __typename ... on Bot { id } } commit { oid } }
             }
           }
         }
@@ -140,53 +144,84 @@ module DependabotReviewer
   end
 
   def self.target?(pr, repository)
+    policy = REPOSITORIES[repository]
+    return false unless policy
+
     pr.values_at('state', 'draft') == ['open', false] && pr.dig('user', 'login') == DEPENDABOT &&
-      pr.dig('base', 'ref') == 'main' && pr.dig('head', 'repo', 'full_name') == repository &&
+      pr.dig('base', 'ref') == policy.fetch('branch') && pr.dig('head', 'repo', 'full_name') == repository &&
       (pr.dig('head', 'ref').start_with?('dependabot/npm_and_yarn/') ||
-       (repository == DependabotActions::REPOSITORY && pr.dig('head', 'ref').start_with?(DependabotActions::BRANCH_PREFIX)))
+       (policy.key?('actions') && pr.dig('head', 'ref').start_with?(DependabotActions::BRANCH_PREFIX)))
   end
 
   def self.run(repository, slug)
     abort 'Unexpected reviewer GitHub App.' unless slug == SLUG
 
-    required_checks = REPOSITORY_CHECKS.fetch(repository)
-    rules = api(repository, 'rules/branches/main?per_page=100')
-    abort 'Target does not require the expected approval and strict CI checks.' unless protected?(rules, required_checks)
+    policy = REPOSITORIES.fetch(repository)
+    return unless rules_match?(repository, policy)
 
-    pages = api(repository, 'pulls?state=open&base=main&per_page=100', '--paginate', '--slurp')
-    pages.flatten(1).each do |pr|
-      approve(repository, pr.fetch('number'), required_checks) if target?(pr, repository)
+    open_pulls(repository, policy.fetch('branch')).each do |pr|
+      approve(repository, pr.fetch('number'), policy) if target?(pr, repository)
     end
   end
 
-  def self.approve(repository, number, required_checks)
+  def self.rules_match?(repository, policy)
+    branch = URI.encode_www_form_component(policy.fetch('branch'))
+    rules = api(repository, "rules/branches/#{branch}?per_page=100")
+    return true if protected?(rules, policy.fetch('required_checks'), fresh_reviews: policy['fresh_reviews'])
+
+    puts "::warning::#{repository} does not require the configured approval and strict CI checks."
+    false
+  end
+
+  def self.open_pulls(repository, branch)
+    base = URI.encode_www_form_component(branch)
+    api(repository, "pulls?state=open&base=#{base}&per_page=100", '--paginate', '--slurp').flatten(1)
+  end
+
+  def self.branch_head(repository, branch)
+    api(repository, "git/ref/heads/#{branch}").fetch('object').fetch('sha')
+  end
+
+  def self.required_checks_passed?(repository, sha, required_checks)
+    checks = api(repository, "commits/#{sha}/check-runs?filter=latest&per_page=100").fetch('check_runs')
+    checks_passed?(checks, sha, required_checks)
+  end
+
+  def self.eligible?(repository, pr, base, sha, policy)
+    number = pr.fetch('number')
+    commits = api(repository, "pulls/#{number}/commits").map { |commit| api(repository, "commits/#{commit.fetch('sha')}") }
+    changed_files = pr.fetch('changed_files')
+    if pr.dig('head', 'ref').start_with?(DependabotActions::BRANCH_PREFIX)
+      DependabotActions.eligible?(commits, base, sha, changed_files, allowlist: policy.fetch('actions'),
+                                  load_workflow: ->(file, ref) { raw_file(repository, file, ref) })
+    else
+      update = dependency_commit(commits, base, sha, number, changed_files,
+                                 extra_manifests: policy.fetch('extra_manifests', []))
+      update && eligible_versions?(metadata(update), raw_lock(repository, base), raw_lock(repository, sha))
+    end
+  end
+
+  def self.approve(repository, number, policy)
     path = "pulls/#{number}"
     pr = api(repository, path)
     return unless target?(pr, repository) && (1..2).cover?(pr['commits'])
 
     sha = pr.dig('head', 'sha')
-    return puts 'The current commit does not need an automatic approval.' unless needs_approval?(review_state(repository, number), sha)
+    return puts "#{repository}##{number} is not ready for automatic approval." unless needs_approval?(review_state(repository, number), sha)
 
-    checks = api(repository, "commits/#{sha}/check-runs?filter=latest&per_page=100").fetch('check_runs')
-    return puts 'Required checks have not passed for the current commit.' unless checks_passed?(checks, sha, required_checks)
+    unless required_checks_passed?(repository, sha, policy.fetch('required_checks'))
+      return puts "#{repository}##{number} is waiting for required checks on #{sha}."
+    end
 
-    base = api(repository, 'git/ref/heads/main').dig('object', 'sha')
-    commits = api(repository, "#{path}/commits").map { |commit| api(repository, "commits/#{commit.fetch('sha')}") }
-    changed_files = pr.fetch('changed_files')
-    eligible = if pr.dig('head', 'ref').start_with?(DependabotActions::BRANCH_PREFIX)
-                 DependabotActions.eligible?(commits, base, sha, changed_files,
-                                             load_workflow: ->(file, ref) { raw_file(repository, file, ref) })
-               else
-                 update = dependency_commit(commits, base, sha, number, changed_files)
-                 update && eligible_versions?(metadata(update), raw_lock(repository, base), raw_lock(repository, sha))
-               end
-    unless eligible
-      return puts 'The update is outside the reviewer policy or no longer up to date.'
+    branch = policy.fetch('branch')
+    base = branch_head(repository, branch)
+    unless eligible?(repository, pr, base, sha, policy)
+      return puts "#{repository}##{number} is outside the update policy or no longer up to date."
     end
 
     current = api(repository, path)
     return unless target?(current, repository) && current.dig('head', 'sha') == sha
-    return unless api(repository, 'git/ref/heads/main').dig('object', 'sha') == base
+    return unless branch_head(repository, branch) == base
     return unless needs_approval?(review_state(repository, number), sha)
 
     review = api(repository, "#{path}/reviews", '-X', 'POST', '-f', 'event=APPROVE', '-f', "commit_id=#{sha}",

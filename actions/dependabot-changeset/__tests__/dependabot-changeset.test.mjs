@@ -54,12 +54,17 @@ test('builds deterministic patch Changeset content with sorted package names', (
   ].join('\n'));
 });
 
+test('builds a valid no-bump Changeset with a custom body', () => {
+  assert.equal(buildChangeset([], 'Private workspace update'), '---\n---\n\nPrivate workspace update\n');
+});
+
 test('reuses a PR-specific Changeset, removes legacy timestamp files, and pushes only once', () => {
   const temp = mkdtempSync(join(tmpdir(), 'dependabot-changeset-'));
   const cwd = join(temp, 'repo');
   const remote = join(temp, 'remote.git');
   const branch = 'dependabot/npm_and_yarn/example-2.0.0';
   mkdirSync(join(cwd, 'packages', 'example'), { recursive: true });
+  mkdirSync(join(cwd, 'packages', 'web'), { recursive: true });
 
   try {
     execFileSync('git', ['init', '--bare', remote], { stdio: 'ignore' });
@@ -73,6 +78,8 @@ test('reuses a PR-specific Changeset, removes legacy timestamp files, and pushes
       version: '1.0.0',
       dependencies: { dependency: '^1.0.0' },
     }));
+    const webManifest = join(cwd, 'packages', 'web', 'package.json');
+    writeFileSync(webManifest, JSON.stringify({ name: '@example/web', private: true, dependencies: { dependency: '^1.0.0' } }));
     execFileSync('git', ['-C', cwd, 'add', '.']);
     execFileSync('git', ['-C', cwd, 'commit', '-m', 'base'], { stdio: 'ignore' });
     const baseSha = git(cwd, ['rev-parse', 'HEAD']);
@@ -84,6 +91,7 @@ test('reuses a PR-specific Changeset, removes legacy timestamp files, and pushes
       version: '1.0.0',
       dependencies: { dependency: '^2.0.0' },
     }));
+    writeFileSync(webManifest, JSON.stringify({ name: '@example/web', private: true, dependencies: { dependency: '^2.0.0' } }));
     mkdirSync(join(cwd, '.changeset'), { recursive: true });
     const legacyFile = '.changeset/dependabot-1720000000.md';
     writeFileSync(join(cwd, legacyFile), [
@@ -106,14 +114,19 @@ test('reuses a PR-specific Changeset, removes legacy timestamp files, and pushes
       headBranch: branch,
       pullRequestNumber: '42',
       githubToken: 'test-token',
+      releasePackages: ['@example/package'],
+      description: 'Refresh dependencies.\n  - **Technical**\n    - Update workspace dependencies.',
     };
     const first = runDependabotChangeset(input);
     const changesetFile = '.changeset/dependabot-pr-42.md';
-    assert.deepEqual(first.affectedPackages, ['@example/package']);
+    assert.deepEqual(first.affectedPackages, ['@example/package', '@example/web']);
     assert.equal(first.changesetFile, changesetFile);
     assert.equal(first.changed, true);
     assert.equal(existsSync(join(cwd, legacyFile)), false);
-    assert.match(git(cwd, ['show', `HEAD:${changesetFile}`]), /"@example\/package": patch/);
+    assert.equal(
+      git(cwd, ['show', `HEAD:${changesetFile}`]),
+      '---\n"@example/package": patch\n---\n\nRefresh dependencies.\n  - **Technical**\n    - Update workspace dependencies.',
+    );
     assert.equal(git(cwd, ['status', '--porcelain']), '');
 
     const committedSha = git(cwd, ['rev-parse', 'HEAD']);

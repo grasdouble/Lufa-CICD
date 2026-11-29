@@ -91,9 +91,10 @@ After validation, follow the [release procedure](docs/versioning.md).
 ## Run the central Dependabot reviewer
 
 `Organization Dependabot reviewer` approves eligible pull requests; it never
-merges them. The scheduled run discovers open Dependabot PRs in Lufa-Core and
-Lufa-Design-System twice an hour, with a token limited to one repository per
-job. Use **Run workflow** on `main` to check them immediately.
+merges them. The scheduled run discovers open Dependabot PRs for repositories
+opted in through [the registry](scripts/dependabot-repositories.json), with a
+token limited to one repository per job. Use **Run workflow** on `main` to
+check them immediately.
 
 1. Install `Grasdouble-Dependabot-reviewer` on the enabled repositories. GitHub
    only counts its reviews when the installation has **Contents: Read and
@@ -106,10 +107,27 @@ job. Use **Run workflow** on `main` to check them immediately.
    as its environment secret `DEPENDABOT_REVIEWER_ENV_PRIVATE_KEY`. Remove
    redundant copies of the key from repository or organization Actions secrets;
    the consumer never needs it.
-3. Deploy the consumer's merge-only workflow, then set the repository Actions
-   variable `DEPENDABOT_REVIEWER_CLIENT_ID` in **Lufa-CICD** to the app's Client
-   ID. No PR number is configured in either repository.
-4. After all required checks pass on an eligible PR, verify that the app
+3. Publish the shared merge workflow and protect Lufa-CICD `main` before
+   enabling callers. Update an existing ruleset if already present; otherwise
+   create [the central ruleset](.github/rulesets/main.yml):
+
+   ```sh
+   ruby -rjson -ryaml -e 'puts JSON.generate(YAML.safe_load(File.read(ARGV.fetch(0))))' .github/rulesets/main.yml \
+     | gh api --method POST repos/grasdouble/Lufa-CICD/rulesets --input -
+   ```
+
+4. Deploy the consumer's thin merge-only caller. It calls
+   `grasdouble/Lufa-CICD/.github/workflows/dependabot-merge.yml@main` with
+   `contents: write`, `pull-requests: read`, and `checks: read`, but passes no
+   secrets. Keep its triggers and post-merge dispatches in the consumer.
+   The reusable job checks out the policy at its exact workflow SHA.
+5. Add or update the consumer in the registry with its base branch and exact
+   required GitHub Actions checks. Match these in the consumer's active ruleset;
+   storing a versioned ruleset file does not apply it to GitHub. A missing or
+   different ruleset blocks both approval and merging. Set the repository Actions
+   variable `DEPENDABOT_REVIEWER_CLIENT_ID` in Lufa-CICD to the app's Client ID.
+   No PR number is configured.
+6. After all required checks pass on an eligible PR, verify that the app
    approved the current SHA. If GitHub does not count that review, the ruleset
    keeps the PR open. Disable the central workflow to pause new approvals.
 
@@ -126,6 +144,14 @@ Lufa-Core. All four must pass on the same commit.
 For direct npm dependencies, stable patches and minors at `1.0.0` and above
 qualify; `0.x` only qualifies for stable patches. Every update in a group
 must qualify.
+
+The shared merger uses the same update policy and checks GitHub's approval
+and merge status for the exact head. Lufa-Core retains its existing option
+for a qualifying human approval; the other opted-in repositories require
+the app review. Kitia starts with npm only and requires workflow lint,
+all three OS checks, and Changesets validation. It uses the published
+`dependabot-changeset-v1` to cover private workspace changes without a
+release bump.
 
 The Lufa-Design-System GitHub Actions pilot is separate from npm. It only
 approves stable patch updates for `github/codeql-action` in `codeql.yml` and

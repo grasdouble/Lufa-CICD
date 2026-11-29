@@ -1,0 +1,28 @@
+{
+  "grasdouble/Lufa-Core": {
+    "branch": "main",
+    "required_checks": ["Check-lint", "validate-changesets"],
+    "human_reviews": true
+  },
+  "grasdouble/Lufa-Design-System": {
+    "branch": "main",
+    "required_checks": ["Check-lint", "validate-changesets", "DS Packages CI", "Playwright Component Tests"],
+    "fresh_reviews": true,
+    "actions": {
+      ".github/workflows/codeql.yml": ["github/codeql-action/init", "github/codeql-action/analyze"],
+      ".github/workflows/ds-tools-docusaurus-update-changelog-docs.yml": ["peter-evans/create-pull-request"]
+    }
+  },
+  "grasdouble/Kitia": {
+    "branch": "main",
+    "required_checks": [
+      "workflow-lint",
+      "checks (ubuntu-latest, 26)",
+      "checks (macos-latest, 26)",
+      "checks (windows-latest, 26)",
+      "changeset-status"
+    ],
+    "fresh_reviews": true,
+    "extra_manifests": ["terminal/package.json", "web/package.json"]
+  }
+}

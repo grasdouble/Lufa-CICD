@@ -13,18 +13,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  approve:
+  targets:
     if: >-
       github.repository == 'grasdouble/Lufa-CICD' &&
       github.ref == 'refs/heads/main' &&
       vars.DEPENDABOT_REVIEWER_CLIENT_ID != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      repositories: ${{ steps.targets.outputs.repositories }}
+    steps:
+      - name: Checkout trusted repository policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: List opted-in repositories
+        id: targets
+        run: |
+          ruby -rjson -e 'puts "repositories=#{JSON.generate(JSON.parse(File.read(ARGV.fetch(0))).keys.map { |name| name.split("/").last })}"' scripts/dependabot-repositories.json >> "$GITHUB_OUTPUT"
+
+  approve:
+    needs: targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     environment: dependabot-reviewer
     strategy:
       fail-fast: false
       matrix:
-        repository: [Lufa-Core, Lufa-Design-System]
+        repository: ${{ fromJSON(needs.targets.outputs.repositories) }}
     steps:
       - name: Checkout trusted reviewer code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

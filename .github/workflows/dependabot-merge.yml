@@ -1,0 +1,41 @@
+name: Merge approved Dependabot updates
+
+on:
+  workflow_call:
+    outputs:
+      merged-sha:
+        description: The squash commit SHA, or empty if no PR was eligible.
+        value: ${{ jobs.merge.outputs.merged-sha }}
+
+permissions: {}
+
+jobs:
+  merge:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+      checks: read
+    outputs:
+      merged-sha: ${{ steps.merge.outputs.merged-sha }}
+    steps:
+      - name: Require an exact shared workflow revision
+        id: policy
+        env:
+          JOB_CONTEXT: ${{ toJSON(job) }}
+        run: |
+          sha=$(jq -er '.workflow_sha | select(test("^[0-9a-f]{40}$"))' <<< "$JOB_CONTEXT")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Check out the shared policy at the workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: grasdouble/Lufa-CICD
+          ref: ${{ steps.policy.outputs.sha }}
+          persist-credentials: false
+      - name: Merge the exact approved and validated revision
+        id: merge
+        run: ruby scripts/dependabot_merge.rb
+        env:
+          GH_TOKEN: ${{ github.token }}
