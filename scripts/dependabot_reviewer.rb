@@ -13,7 +13,7 @@ module DependabotReviewer
   REQUIRED_CHECKS = %w[Check-lint validate-changesets].freeze
   SECTIONS = %w[dependencies devDependencies optionalDependencies].freeze
   DIRECT_TYPES = %w[direct:production direct:development].freeze
-  VERSION = /\A[1-9]\d*\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\z/
+  VERSION = /\A(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\z/
   MANIFEST = %r{\A(?:packages/(?:[^/]+/)+)?package\.json\z}
 
   def self.protected?(rules)
@@ -105,6 +105,8 @@ module DependabotReviewer
 
       old_version = from.split('.').map(&:to_i)
       new_version = to.split('.').map(&:to_i)
+      next false if old_version.first.zero? && old_version[1] != new_version[1]
+
       old_version.first == new_version.first && (old_version <=> new_version).negative?
     end
   end

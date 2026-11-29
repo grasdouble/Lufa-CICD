@@ -118,6 +118,10 @@ checks out dependency branches or runs their code. Additional repositories
 require a reviewed workflow change defining their target, protections and
 dependency policy, not another copy of the key.
 
+For direct npm dependencies, stable patches and minors at `1.0.0` and above
+qualify; `0.x` only qualifies for stable patches. Every update in a group
+must qualify.
+
 ## Agent rules
 
 `AGENTS.md` contains a shared block generated from

@@ -68,7 +68,15 @@ class DependabotReviewerTest < Minitest::Test
     assert DependabotReviewer.eligible_versions?(updates, before, lock('tool' => '4.3.5', 'other' => '1.2.3'))
     refute DependabotReviewer.eligible_versions?(updates, before, lock('tool' => '5.0.0', 'other' => '1.2.3'))
     refute DependabotReviewer.eligible_versions?(updates, before, lock('tool' => '4.3.5', 'other' => '1.2.4'))
-    refute DependabotReviewer.eligible_versions?(updates, lock('tool' => '0.1.0'), lock('tool' => '0.1.1'))
+  end
+
+  def test_grouped_updates_accept_a_zero_major_patch_but_not_a_minor_or_prerelease
+    updates = %w[tool other].map { |name| { 'dependency-name' => name, 'dependency-type' => 'direct:development' } }
+    before = lock('tool' => '0.5.7', 'other' => '1.2.3')
+    assert DependabotReviewer.eligible_versions?(updates, before, lock('tool' => '0.5.8', 'other' => '1.3.0'))
+    %w[0.6.0 0.5.8-rc.1].each do |version|
+      refute DependabotReviewer.eligible_versions?(updates, before, lock('tool' => version, 'other' => '1.3.0'))
+    end
   end
 
   def test_accepts_only_the_generated_changeset_as_a_followup
