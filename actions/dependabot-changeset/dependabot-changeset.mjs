@@ -99,10 +99,12 @@ function commitAndPush({ cwd, paths, headBranch, githubToken }) {
     if (error.status !== 1) throw error;
   }
 
-  execFileSync('git', ['commit', '-m', 'chore: add changeset for Dependabot update', '--', ...paths], {
-    cwd,
-    stdio: 'inherit',
-  });
+  execFileSync('git', [
+    'commit',
+    '-m', 'chore: add changeset for Dependabot update',
+    '-m', '[dependabot skip]',
+    '--', ...paths,
+  ], { cwd, stdio: 'inherit' });
 
   const authorization = Buffer.from(`x-access-token:${githubToken}`, 'utf8').toString('base64');
   const env = {

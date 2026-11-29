@@ -121,6 +121,10 @@ test('reuses a PR-specific Changeset, removes legacy timestamp files, and pushes
     assert.equal(second.changed, false);
     assert.equal(git(cwd, ['rev-parse', 'HEAD']), committedSha);
     assert.equal(git(cwd, ['--git-dir', remote, 'rev-parse', `refs/heads/${branch}`]), committedSha);
+    assert.match(
+      git(cwd, ['--git-dir', remote, 'show', '-s', '--format=%B', `refs/heads/${branch}`]),
+      /\[dependabot skip\]/,
+    );
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
