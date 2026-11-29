@@ -1,5 +1,13 @@
 # @grasdouble/cicd-dependabot-changeset
 
+## 1.2.1
+
+### Patch Changes
+
+- fix: generate a companion no-bump Changeset for mixed release and non-release workspace updates.
+  
+  This preserves Changeset coverage without bumping private packages.
+
 ## 1.2.0
 
 ### Minor Changes
