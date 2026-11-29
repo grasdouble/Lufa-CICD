@@ -135,6 +135,7 @@ checkout. Use a versioned remote reference to consume the catalogue, and
 
 - [Add or update a component](CONTRIBUTING.md)
 - [Publish a release and update consuming projects](docs/versioning.md)
+- [Onboard a repository to Dependabot auto-merge](docs/dependabot-onboarding.md)
 
 Use `pnpm changeset` to choose which action versions to bump and describe the
 changes. CI validates its workflow, runs action and release-automation tests, and
