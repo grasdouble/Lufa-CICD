@@ -114,7 +114,77 @@ class DependabotReviewerTest < Minitest::Test
     refute DependabotReviewer.dependency_commit([update, changeset], 'base', 'head', 326, 3)
   end
 
+  def test_workflow_patch_requires_both_pins_to_match_official_release_tags
+    assert action_patch?
+    refute action_patch?(old_tag: 'c' * 40)
+    refute action_patch?(new_tag: 'c' * 40)
+    refute action_patch?(new_tag: nil)
+    refute action_patch?(version: '4.40.0')
+    refute action_patch?(version: '5.0.0')
+    refute action_patch?(version: '4.39.5-rc.1')
+  end
+
+  def test_workflow_patch_changes_only_existing_allowlisted_step_uses
+    refute action_patch?(after: workflow_pin('b').sub('codeql-action/init', 'codeql-action/analyze'))
+    refute action_patch?(after: workflow_pin('b').sub('contents: read', 'contents: write'))
+    refute action_patch?(after: workflow_pin('b').sub('on: [push]', 'on: [pull_request_target]'))
+    refute action_patch?(after: "#{workflow_pin('b')}\n      - run: echo added\n")
+    refute action_patch?(file: '.github/workflows/other.yml')
+
+    before = workflow_pin('a').sub('- uses:', "- run: |\n          uses:")
+    refute action_patch?(before: before, after: before.sub('a' * 40, 'b' * 40))
+  end
+
+  def test_workflow_patch_requires_one_signed_dependabot_commit_on_current_main
+    refute action_patch?(parent: 'previous-base')
+    refute action_patch?(verified: false)
+    refute action_patch?(author: 'github-actions[bot]')
+    refute action_patch?(followup: true)
+  end
+
+  def test_actions_pilot_does_not_enable_lufa_core
+    ['grasdouble/Lufa-Core', 'grasdouble/Lufa-Design-System'].each do |repo|
+      pr = {
+        'state' => 'open', 'draft' => false, 'user' => { 'login' => 'dependabot[bot]' },
+        'base' => { 'ref' => 'main' },
+        'head' => { 'ref' => 'dependabot/github_actions/patch', 'repo' => { 'full_name' => repo } }
+      }
+      assert_equal repo == 'grasdouble/Lufa-Design-System', DependabotReviewer.target?(pr, repo)
+    end
+  end
+
   private
+
+  def workflow_pin(hex)
+    <<~YAML
+      on: [push]
+      permissions:
+        contents: read
+      jobs:
+        codeql:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: github/codeql-action/init@#{hex * 40} # v4
+    YAML
+  end
+
+  def action_patch?(before: workflow_pin('a'), after: workflow_pin('b'), file: '.github/workflows/codeql.yml',
+                    version: '4.39.5', old_tag: 'a' * 40, new_tag: 'b' * 40,
+                    author: 'dependabot[bot]', parent: 'base', verified: true, followup: false)
+    commit = {
+      'sha' => 'head', 'author' => { 'login' => author }, 'parents' => [{ 'sha' => parent }],
+      'commit' => {
+        'verification' => { 'verified' => verified },
+        'message' => "Actions update\n\nUpdates `github/codeql-action/init` from 4.39.3 to #{version}\n"
+      },
+      'files' => [{ 'filename' => file, 'status' => 'modified' }]
+    }
+    commits = followup ? [commit, { 'sha' => 'automation' }] : [commit]
+    load_workflow = ->(path, ref) { { [file, 'base'] => before, [file, 'head'] => after }.fetch([path, ref]) }
+    tags = { ['github/codeql-action', '4.39.3'] => old_tag, ['github/codeql-action', version] => new_tag }
+    DependabotActions.eligible?(commits, 'base', followup ? 'automation' : 'head', 1,
+                                load_workflow: load_workflow, tag_sha: ->(repo, tag) { tags.fetch([repo, tag], nil) })
+  end
 
   def test_rules
     checks = %w[Check-lint validate-changesets].map { |name| { 'context' => name, 'integration_id' => 15_368 } }

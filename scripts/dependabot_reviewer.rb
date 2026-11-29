@@ -1,6 +1,7 @@
 require 'json'
 require 'open3'
 require 'yaml'
+require_relative 'dependabot_actions'
 
 module DependabotReviewer
   SLUG = 'grasdouble-dependabot-reviewer'.freeze
@@ -141,7 +142,8 @@ module DependabotReviewer
   def self.target?(pr, repository)
     pr.values_at('state', 'draft') == ['open', false] && pr.dig('user', 'login') == DEPENDABOT &&
       pr.dig('base', 'ref') == 'main' && pr.dig('head', 'repo', 'full_name') == repository &&
-      pr.dig('head', 'ref').start_with?('dependabot/npm_and_yarn/')
+      (pr.dig('head', 'ref').start_with?('dependabot/npm_and_yarn/') ||
+       (repository == DependabotActions::REPOSITORY && pr.dig('head', 'ref').start_with?(DependabotActions::BRANCH_PREFIX)))
   end
 
   def self.run(repository, slug)
@@ -170,8 +172,15 @@ module DependabotReviewer
 
     base = api(repository, 'git/ref/heads/main').dig('object', 'sha')
     commits = api(repository, "#{path}/commits").map { |commit| api(repository, "commits/#{commit.fetch('sha')}") }
-    update = dependency_commit(commits, base, sha, number, pr.fetch('changed_files'))
-    unless update && eligible_versions?(metadata(update), raw_lock(repository, base), raw_lock(repository, sha))
+    changed_files = pr.fetch('changed_files')
+    eligible = if pr.dig('head', 'ref').start_with?(DependabotActions::BRANCH_PREFIX)
+                 DependabotActions.eligible?(commits, base, sha, changed_files,
+                                             load_workflow: ->(file, ref) { raw_file(repository, file, ref) })
+               else
+                 update = dependency_commit(commits, base, sha, number, changed_files)
+                 update && eligible_versions?(metadata(update), raw_lock(repository, base), raw_lock(repository, sha))
+               end
+    unless eligible
       return puts 'The update is outside the reviewer policy or no longer up to date.'
     end
 
@@ -190,7 +199,11 @@ module DependabotReviewer
   end
 
   def self.raw_lock(repository, sha)
-    gh('api', "repos/#{repository}/contents/pnpm-lock.yaml?ref=#{sha}", '-H', 'Accept: application/vnd.github.raw+json')
+    raw_file(repository, 'pnpm-lock.yaml', sha)
+  end
+
+  def self.raw_file(repository, file, sha)
+    gh('api', "repos/#{repository}/contents/#{file}?ref=#{sha}", '-H', 'Accept: application/vnd.github.raw+json')
   end
 
   def self.api(repository, path, *options)

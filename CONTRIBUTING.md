@@ -127,6 +127,14 @@ For direct npm dependencies, stable patches and minors at `1.0.0` and above
 qualify; `0.x` only qualifies for stable patches. Every update in a group
 must qualify.
 
+The Lufa-Design-System GitHub Actions pilot is separate from npm. It only
+approves stable patch updates for `github/codeql-action` in `codeql.yml` and
+`peter-evans/create-pull-request` in `ds-tools-docusaurus-update-changelog-docs.yml`.
+The signed Dependabot commit must be the only commit on top of `main`, and the
+only edits may be full SHA replacements on existing allowlisted step `uses:`
+lines. Both pins must resolve from the upstream version tags declared in the
+commit. All four required checks must pass; there is no `SKIPPED` exception.
+
 ## Agent rules
 
 `AGENTS.md` contains a shared block generated from
