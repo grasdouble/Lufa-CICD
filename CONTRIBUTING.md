@@ -91,9 +91,9 @@ After validation, follow the [release procedure](docs/versioning.md).
 ## Run the central Dependabot reviewer
 
 `Organization Dependabot reviewer` approves eligible pull requests; it never
-merges them. Only `grasdouble/Lufa-Core` is enabled for the pilot. A scheduled
-run checks the selected PR twice an hour. Use **Run workflow** on `main` to
-check it immediately.
+merges them. Only `grasdouble/Lufa-Core` is enabled. A scheduled run discovers
+its open Dependabot PRs twice an hour. Use **Run workflow** on `main` to check
+them immediately.
 
 1. Keep `Grasdouble-Dependabot-reviewer` installed on the organization. Give
    the app **Pull requests: Read and write**, **Contents: Read-only**, and
@@ -105,15 +105,12 @@ check it immediately.
    as its environment secret `DEPENDABOT_REVIEWER_ENV_PRIVATE_KEY`. Remove
    redundant copies of the key from repository or organization Actions secrets;
    the consumer never needs it.
-3. In **Lufa-CICD**, set the repository Actions variables
-   `DEPENDABOT_REVIEWER_CLIENT_ID` to the app's Client ID and
-   `DEPENDABOT_REVIEWER_LUFA_CORE_PR` to one eligible PR number. In **Lufa-Core**,
-   set `DEPENDABOT_AUTOMATION` to the same number if its merge workflow should
-   act on the approval. Remove the central PR variable to stop new approvals.
-4. Deploy the consumer's merge-only workflow before enabling the central
-   reviewer. After both checks pass, verify the app approved the current SHA.
-   If GitHub does not count that review, leave the PR open; the ruleset still
-   governs the merge.
+3. Deploy the consumer's merge-only workflow, then set the repository Actions
+   variable `DEPENDABOT_REVIEWER_CLIENT_ID` in **Lufa-CICD** to the app's Client
+   ID. No PR number is configured in either repository.
+4. After both checks pass on an eligible PR, verify that the app approved the
+   current SHA. If GitHub does not count that review, the ruleset keeps the PR
+   open. Disable the central workflow to pause new approvals.
 
 The reviewer checks the signed Dependabot commit, the resolved pnpm versions,
 branch freshness, required checks and review status via GitHub. It never

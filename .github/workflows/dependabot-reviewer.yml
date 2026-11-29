@@ -17,8 +17,7 @@ jobs:
     if: >-
       github.repository == 'grasdouble/Lufa-CICD' &&
       github.ref == 'refs/heads/main' &&
-      vars.DEPENDABOT_REVIEWER_CLIENT_ID != '' &&
-      vars.DEPENDABOT_REVIEWER_LUFA_CORE_PR != ''
+      vars.DEPENDABOT_REVIEWER_CLIENT_ID != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: dependabot-reviewer
@@ -39,10 +38,9 @@ jobs:
           permission-checks: read
           permission-contents: read
           permission-pull-requests: write
-      - name: Review the selected Dependabot pull request
+      - name: Review eligible open Dependabot pull requests
         run: ruby scripts/dependabot_reviewer.rb
         env:
           GH_TOKEN: ${{ steps.reviewer.outputs.token }}
           REVIEWER_APP_SLUG: ${{ steps.reviewer.outputs.app-slug }}
-          REVIEWER_PR_NUMBER: ${{ vars.DEPENDABOT_REVIEWER_LUFA_CORE_PR }}
           REVIEWER_REPOSITORY: grasdouble/Lufa-Core

@@ -134,21 +134,27 @@ module DependabotReviewer
   def self.target?(pr, repository)
     pr.values_at('state', 'draft') == ['open', false] && pr.dig('user', 'login') == DEPENDABOT &&
       pr.dig('base', 'ref') == 'main' && pr.dig('head', 'repo', 'full_name') == repository &&
-      pr.dig('head', 'ref').start_with?('dependabot/npm_and_yarn/') && (1..2).cover?(pr['commits'])
+      pr.dig('head', 'ref').start_with?('dependabot/npm_and_yarn/')
   end
 
-  def self.run(repository, scope, slug)
+  def self.run(repository, slug)
     abort 'Unexpected reviewer GitHub App.' unless slug == SLUG
-    abort 'Expected a positive pull request number.' unless /\A[1-9]\d*\z/.match?(scope)
 
-    number = scope.to_i
-    path = "pulls/#{number}"
-    pr = api(repository, path)
-    return puts 'Selected PR is not an open Dependabot npm update.' unless target?(pr, repository)
-
-    sha = pr.dig('head', 'sha')
     rules = api(repository, 'rules/branches/main?per_page=100')
     abort 'Target does not require the expected approval and strict CI checks.' unless protected?(rules)
+
+    pages = api(repository, 'pulls?state=open&base=main&per_page=100', '--paginate', '--slurp')
+    pages.flatten(1).each do |pr|
+      approve(repository, pr.fetch('number')) if target?(pr, repository)
+    end
+  end
+
+  def self.approve(repository, number)
+    path = "pulls/#{number}"
+    pr = api(repository, path)
+    return unless target?(pr, repository) && (1..2).cover?(pr['commits'])
+
+    sha = pr.dig('head', 'sha')
     return puts 'The current commit does not need an automatic approval.' unless needs_approval?(review_state(repository, number), sha)
 
     checks = api(repository, "commits/#{sha}/check-runs?filter=latest&per_page=100").fetch('check_runs')
@@ -192,5 +198,5 @@ module DependabotReviewer
 end
 
 if $PROGRAM_NAME == __FILE__
-  DependabotReviewer.run(ENV.fetch('REVIEWER_REPOSITORY'), ENV.fetch('REVIEWER_PR_NUMBER'), ENV.fetch('REVIEWER_APP_SLUG'))
+  DependabotReviewer.run(ENV.fetch('REVIEWER_REPOSITORY'), ENV.fetch('REVIEWER_APP_SLUG'))
 end

@@ -1,7 +1,33 @@
 require 'minitest/autorun'
+require 'minitest/mock'
 require_relative 'dependabot_reviewer'
 
 class DependabotReviewerTest < Minitest::Test
+  def test_reviews_open_dependabot_updates_on_every_page_without_a_configured_number
+    reviewer = DependabotReviewer
+    repository = 'grasdouble/Lufa-Core'
+    pr = {
+      'state' => 'open', 'draft' => false, 'user' => { 'login' => 'dependabot[bot]' },
+      'base' => { 'ref' => 'main' }, 'head' => {
+        'ref' => 'dependabot/npm_and_yarn/example', 'repo' => { 'full_name' => repository }
+      }
+    }
+    pages = [
+      [pr.merge('number' => 1, 'draft' => true), pr.merge('number' => 2)],
+      [pr.merge('number' => 3, 'user' => { 'login' => 'contributor' }), pr.merge('number' => 4)]
+    ]
+    gh = lambda do |*args|
+      args.last == '--slurp' ? JSON.generate(pages) : JSON.generate(test_rules)
+    end
+    selected = []
+    reviewer.stub(:gh, gh) do
+      reviewer.stub(:approve, ->(repo, number) { selected << [repo, number] }) do
+        reviewer.run(repository, 'grasdouble-dependabot-reviewer')
+      end
+    end
+    assert_equal [[repository, 2], [repository, 4]], selected
+  end
+
   def test_requires_success_from_the_expected_app_on_the_current_commit
     checks = [check('Check-lint'), check('validate-changesets')]
     assert DependabotReviewer.checks_passed?(checks, 'head')
@@ -58,6 +84,16 @@ class DependabotReviewerTest < Minitest::Test
   end
 
   private
+
+  def test_rules
+    checks = %w[Check-lint validate-changesets].map { |name| { 'context' => name, 'integration_id' => 15_368 } }
+    [
+      { 'type' => 'pull_request', 'parameters' => { 'required_approving_review_count' => 1 } },
+      { 'type' => 'required_status_checks', 'parameters' => {
+        'strict_required_status_checks_policy' => true, 'required_status_checks' => checks
+      } }
+    ]
+  end
 
   def check(name)
     { 'name' => name, 'app' => { 'id' => 15_368 }, 'head_sha' => 'head', 'status' => 'completed', 'conclusion' => 'success' }
