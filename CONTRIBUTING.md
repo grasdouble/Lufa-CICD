@@ -96,6 +96,9 @@ opted in through [the registry](scripts/dependabot-repositories.json), with a
 token limited to one repository per job. Use **Run workflow** on `main` to
 check them immediately.
 
+To enable a new consumer, follow the [repository onboarding checklist](docs/dependabot-onboarding.md).
+The steps below configure the central service once.
+
 1. Install `Grasdouble-Dependabot-reviewer` on the enabled repositories. GitHub
    only counts its reviews when the installation has **Contents: Read and
    write**, plus **Pull requests: Read and write**. It also needs **Checks:
@@ -116,20 +119,9 @@ check them immediately.
      | gh api --method POST repos/grasdouble/Lufa-CICD/rulesets --input -
    ```
 
-4. Deploy the consumer's thin merge-only caller. It calls
-   `grasdouble/Lufa-CICD/.github/workflows/dependabot-merge.yml@main` with
-   `contents: write`, `pull-requests: read`, and `checks: read`, but passes no
-   secrets. Keep its triggers and post-merge dispatches in the consumer.
-   The reusable job checks out the policy at its exact workflow SHA.
-5. Add or update the consumer in the registry with its base branch and exact
-   required GitHub Actions checks. Match these in the consumer's active ruleset;
-   storing a versioned ruleset file does not apply it to GitHub. A missing or
-   different ruleset blocks both approval and merging. Set the repository Actions
-   variable `DEPENDABOT_REVIEWER_CLIENT_ID` in Lufa-CICD to the app's Client ID.
-   No PR number is configured.
-6. After all required checks pass on an eligible PR, verify that the app
-   approved the current SHA. If GitHub does not count that review, the ruleset
-   keeps the PR open. Disable the central workflow to pause new approvals.
+4. Set the repository Actions variable `DEPENDABOT_REVIEWER_CLIENT_ID` in
+   Lufa-CICD to the app's Client ID. No PR number is configured. Disable the
+   central workflow to pause new approvals in all opted-in repositories.
 
 The reviewer checks the signed Dependabot commit, the resolved pnpm versions,
 branch freshness, required checks and review status via GitHub. It never
