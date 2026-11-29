@@ -1,5 +1,11 @@
 # @grasdouble/cicd-dependabot-changeset
 
+## 1.1.1
+
+### Patch Changes
+
+- d764a76: fix: allow Dependabot to rebase over generated Changeset commits.
+
 ## 1.1.0
 
 ### Minor Changes
