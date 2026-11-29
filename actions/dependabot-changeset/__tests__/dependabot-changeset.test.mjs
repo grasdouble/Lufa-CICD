@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { runCheck } from '../../check-changesets/check-changesets.mjs';
 import { buildChangeset, getAffectedPackages, runDependabotChangeset } from '../dependabot-changeset.mjs';
 
 const workspace = (name, path) => ({ name, path });
@@ -58,7 +59,7 @@ test('builds a valid no-bump Changeset with a custom body', () => {
   assert.equal(buildChangeset([], 'Private workspace update'), '---\n---\n\nPrivate workspace update\n');
 });
 
-test('reuses a PR-specific Changeset, removes legacy timestamp files, and pushes only once', () => {
+test('covers a mixed workspace update with one patch and one no-bump Changeset in a single push', () => {
   const temp = mkdtempSync(join(tmpdir(), 'dependabot-changeset-'));
   const cwd = join(temp, 'repo');
   const remote = join(temp, 'remote.git');
@@ -127,6 +128,14 @@ test('reuses a PR-specific Changeset, removes legacy timestamp files, and pushes
       git(cwd, ['show', `HEAD:${changesetFile}`]),
       '---\n"@example/package": patch\n---\n\nRefresh dependencies.\n  - **Technical**\n    - Update workspace dependencies.',
     );
+    const noBumpFile = '.changeset/dependabot-pr-42-no-bump.md';
+    assert.equal(
+      git(cwd, ['show', `HEAD:${noBumpFile}`]),
+      '---\n---\n\nRefresh dependencies.\n  - **Technical**\n    - Update workspace dependencies.',
+    );
+    const coverage = runCheck({ cwd, baseSha, headSha: first.commitSha });
+    assert.deepEqual(coverage.coveredPackages, ['@example/package', '@example/web']);
+    assert.deepEqual(coverage.missingPackages, []);
     assert.equal(git(cwd, ['status', '--porcelain']), '');
 
     const committedSha = git(cwd, ['rev-parse', 'HEAD']);
@@ -134,6 +143,7 @@ test('reuses a PR-specific Changeset, removes legacy timestamp files, and pushes
     assert.equal(second.changed, false);
     assert.equal(git(cwd, ['rev-parse', 'HEAD']), committedSha);
     assert.equal(git(cwd, ['--git-dir', remote, 'rev-parse', `refs/heads/${branch}`]), committedSha);
+    assert.equal(git(cwd, ['rev-parse', 'HEAD^']), headSha);
     assert.match(
       git(cwd, ['--git-dir', remote, 'show', '-s', '--format=%B', `refs/heads/${branch}`]),
       /\[dependabot skip\]/,

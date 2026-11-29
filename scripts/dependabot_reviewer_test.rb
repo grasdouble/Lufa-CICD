@@ -114,6 +114,30 @@ class DependabotReviewerTest < Minitest::Test
     refute DependabotReviewer.dependency_commit([update, changeset], 'base', 'head', 326, 3)
   end
 
+  def test_requires_both_generated_files_only_for_an_opted_in_mixed_workspace_update
+    files = %w[pnpm-lock.yaml terminal/package.json web/package.json].map do |name|
+      { 'filename' => name, 'status' => 'modified' }
+    end
+    update = { 'sha' => 'update', 'author' => { 'login' => 'dependabot[bot]' }, 'parents' => [{ 'sha' => 'base' }],
+               'commit' => { 'verification' => { 'verified' => true } }, 'files' => files }
+    patch = { 'filename' => '.changeset/dependabot-pr-30.md', 'status' => 'added' }
+    no_bump = { 'filename' => '.changeset/dependabot-pr-30-no-bump.md', 'status' => 'added' }
+    changeset = { 'sha' => 'head', 'author' => { 'login' => 'github-actions[bot]' }, 'parents' => [{ 'sha' => 'update' }],
+                  'files' => [no_bump, patch] }
+    options = { extra_manifests: %w[terminal/package.json web/package.json], no_bump_manifests: ['web/package.json'] }
+    reviewer = DependabotReviewer
+    assert_equal update, reviewer.dependency_commit([update, changeset], 'base', 'head', 30, 5, **options)
+    refute reviewer.dependency_commit([update, changeset], 'base', 'head', 30, 5, extra_manifests: options[:extra_manifests])
+    refute reviewer.dependency_commit([update, changeset.merge('files' => [patch])], 'base', 'head', 30, 4, **options)
+    refute reviewer.dependency_commit([update, changeset.merge('files' => [patch, no_bump.merge('status' => 'modified')])],
+                                     'base', 'head', 30, 5, **options)
+
+    private_only = update.merge('files' => files.reject { |file| file['filename'] == 'terminal/package.json' })
+    assert_equal private_only, reviewer.dependency_commit([private_only, changeset.merge('files' => [patch])],
+                                                           'base', 'head', 30, 3, **options)
+    refute reviewer.dependency_commit([private_only, changeset], 'base', 'head', 30, 4, **options)
+  end
+
   def test_workflow_patch_requires_both_pins_to_match_official_release_tags
     assert action_patch?
     refute action_patch?(old_tag: 'c' * 40)

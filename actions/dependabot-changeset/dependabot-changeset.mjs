@@ -165,12 +165,17 @@ export function runDependabotChangeset({
   }
 
   const pathsToCommit = [];
-  const changesetPath = resolve(cwd, changesetFile);
   const packages = releasable.size ? affectedPackages.filter((name) => releasable.has(name)) : affectedPackages;
-  const changesetContent = buildChangeset(packages, description);
-  if (!existsSync(changesetPath) || readFileSync(changesetPath, 'utf8') !== changesetContent) {
-    writeFileSync(changesetPath, changesetContent);
-    pathsToCommit.push(changesetFile);
+  const generated = [[changesetFile, buildChangeset(packages, description)]];
+  if (packages.length > 0 && packages.length < affectedPackages.length) {
+    generated.push([`.changeset/dependabot-pr-${pullRequestNumber}-no-bump.md`, buildChangeset([], description)]);
+  }
+  for (const [file, content] of generated) {
+    const path = resolve(cwd, file);
+    if (!existsSync(path) || readFileSync(path, 'utf8') !== content) {
+      writeFileSync(path, content);
+      pathsToCommit.push(file);
+    }
   }
 
   const legacyChangesetFiles = changedFiles.filter((path) => /^\.changeset\/dependabot-\d+\.md$/.test(path));

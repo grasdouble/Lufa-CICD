@@ -23,6 +23,7 @@
       "changeset-status"
     ],
     "fresh_reviews": true,
-    "extra_manifests": ["terminal/package.json", "web/package.json"]
+    "extra_manifests": ["terminal/package.json", "web/package.json"],
+    "no_bump_manifests": ["web/package.json"]
   }
 }

@@ -57,7 +57,7 @@ module DependabotReviewer
     end
   end
 
-  def self.dependency_commit(commits, base, head, number, changed_files, extra_manifests: [])
+  def self.dependency_commit(commits, base, head, number, changed_files, extra_manifests: [], no_bump_manifests: [])
     return unless (1..2).cover?(commits.length) && commits.last['sha'] == head
 
     update, changeset = commits
@@ -70,12 +70,22 @@ module DependabotReviewer
       file['status'] == 'modified' && (name == 'pnpm-lock.yaml' || MANIFEST.match?(name) || extra_manifests.include?(name))
     end
 
+    changeset_count = 0
     if changeset
       return unless changeset.dig('author', 'login') == ACTIONS_BOT && changeset.fetch('parents').map { |parent| parent['sha'] } == [update['sha']]
-      return unless changeset.fetch('files').map { |file| file.values_at('filename', 'status') } ==
-                    [[".changeset/dependabot-pr-#{number}.md", 'added']]
+      paths = [".changeset/dependabot-pr-#{number}.md"]
+      if !no_bump_manifests.empty?
+        manifests = files.map { |file| file.fetch('filename') }.grep(%r{/package\.json\z})
+        if (manifests & no_bump_manifests).any? && (manifests - no_bump_manifests).any?
+          paths << ".changeset/dependabot-pr-#{number}-no-bump.md"
+        end
+      end
+      entries = changeset.fetch('files').map { |file| file.values_at('filename', 'status') }
+      return unless entries.sort == paths.map { |path| [path, 'added'] }.sort
+
+      changeset_count = paths.length
     end
-    return unless changed_files == files.length + (changeset ? 1 : 0)
+    return unless changed_files == files.length + changeset_count
 
     update
   end
@@ -196,7 +206,8 @@ module DependabotReviewer
                                   load_workflow: ->(file, ref) { raw_file(repository, file, ref) })
     else
       update = dependency_commit(commits, base, sha, number, changed_files,
-                                 extra_manifests: policy.fetch('extra_manifests', []))
+                                 extra_manifests: policy.fetch('extra_manifests', []),
+                                 no_bump_manifests: policy.fetch('no_bump_manifests', []))
       update && eligible_versions?(metadata(update), raw_lock(repository, base), raw_lock(repository, sha))
     end
   end
