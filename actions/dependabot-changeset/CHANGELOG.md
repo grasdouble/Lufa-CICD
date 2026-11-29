@@ -1,5 +1,11 @@
 # @grasdouble/cicd-dependabot-changeset
 
+## 1.2.0
+
+### Minor Changes
+
+- e8ed087: feat: allow Dependabot Changesets to bump only selected workspace packages and use repository-specific description formatting.
+
 ## 1.1.1
 
 ### Patch Changes
