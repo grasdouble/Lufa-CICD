@@ -177,7 +177,104 @@ class DependabotReviewerTest < Minitest::Test
     end
   end
 
+  def test_labels_a_green_current_pr_with_a_zero_major_minor_update_without_approving_it
+    writes = review_writes(to: '0.6.0')
+    assert_equal ['labels', 'issues/30/labels'], writes.map(&:first)
+    assert_includes writes.first.last, 'name=Human Review Needed'
+    assert_equal ['-X', 'POST', '-f', 'labels[]=Human Review Needed'], writes.last.last
+    assert_empty review_writes(to: '0.6.0', labeled: true)
+  end
+
+  def test_labels_an_unsupported_ecosystem_without_approving_it
+    writes = review_writes(ref: 'dependabot/github_actions/update', label_exists: true)
+    assert_equal [['issues/30/labels', ['-X', 'POST', '-f', 'labels[]=Human Review Needed']]], writes
+  end
+
+  def test_leaves_labels_alone_while_checks_or_branch_freshness_are_unresolved
+    assert_empty review_writes(conclusion: nil)
+    assert_empty review_writes(conclusion: 'failure')
+    assert_empty review_writes(conclusion: 'failure', labeled: true)
+    assert_empty review_writes(behind: 1)
+    assert_empty review_writes(latest_head: 'updated')
+    assert_empty review_writes(latest_base: 'updated')
+    assert_raises(IOError) { review_writes(behind: IOError.new('GitHub comparison unavailable')) }
+  end
+
+  def test_clears_only_the_managed_label_after_approving_the_eligible_head
+    writes = review_writes(to: '0.5.8', labeled: true)
+    assert_equal ['pulls/30/reviews', 'issues/30/labels/Human%20Review%20Needed'], writes.map(&:first)
+    assert_includes writes.first.last, 'commit_id=head'
+    assert_equal ['-X', 'DELETE'], writes.last.last
+
+    writes = review_writes(to: '0.5.8', labeled: true, already_approved: true)
+    assert_equal [['issues/30/labels/Human%20Review%20Needed', ['-X', 'DELETE']]], writes
+  end
+
   private
+
+  def review_writes(to: '0.6.0', labeled: false, label_exists: false, conclusion: 'success', behind: 0,
+                    latest_head: 'head', latest_base: 'base', already_approved: false,
+                    ref: 'dependabot/npm_and_yarn/update')
+    reviewer = DependabotReviewer
+    repo = 'grasdouble/Kitia'
+    policy = reviewer::REPOSITORIES.fetch(repo)
+    labels = [{ 'name' => 'dependencies' }]
+    labels << { 'name' => 'Human Review Needed' } if labeled
+    pr = {
+      'number' => 30, 'state' => 'open', 'draft' => false, 'commits' => 1, 'changed_files' => 1,
+      'user' => { 'login' => 'dependabot[bot]' }, 'labels' => labels, 'base' => { 'ref' => 'main' },
+      'head' => { 'ref' => ref, 'sha' => 'head', 'repo' => { 'full_name' => repo } }
+    }
+    commit = {
+      'sha' => 'head', 'author' => { 'login' => 'dependabot[bot]' }, 'parents' => [{ 'sha' => behind == 1 ? 'old' : 'base' }],
+      'commit' => {
+        'verification' => { 'verified' => true },
+        'message' => "Update dependencies\n\n---\nupdated-dependencies:\n- dependency-name: tool\n  dependency-type: direct:development\n...\n"
+      },
+      'files' => [{ 'filename' => 'pnpm-lock.yaml', 'status' => 'modified' }]
+    }
+    state = {
+      'headRefOid' => 'head', 'reviewDecision' => already_approved ? 'APPROVED' : 'REVIEW_REQUIRED',
+      'mergeStateStatus' => already_approved ? 'CLEAN' : 'BLOCKED',
+      'latestOpinionatedReviews' => { 'nodes' => [], 'pageInfo' => { 'hasNextPage' => false } }
+    }
+    writes = []
+    pulls = bases = 0
+    api = lambda do |_repo, path, *args|
+      case path
+      when 'pulls/30'
+        pulls += 1
+        pulls == 1 ? pr : pr.merge('head' => pr.fetch('head').merge('sha' => latest_head))
+      when 'git/ref/heads/main'
+        bases += 1
+        { 'object' => { 'sha' => bases == 1 ? 'base' : latest_base } }
+      when 'commits/head/check-runs?filter=latest&per_page=100'
+        { 'check_runs' => policy.fetch('required_checks').map { |name| check(name).merge('conclusion' => conclusion) } }
+      when 'pulls/30/commits' then [{ 'sha' => 'head' }]
+      when 'commits/head' then commit
+      when 'compare/base...head?per_page=1'
+        raise behind if behind.is_a?(Exception)
+
+        { 'behind_by' => behind }
+      when 'labels?per_page=100' then [label_exists ? [{ 'name' => 'Human Review Needed' }] : []]
+      when 'labels', 'issues/30/labels', 'issues/30/labels/Human%20Review%20Needed'
+        writes << [path, args]
+      when 'pulls/30/reviews'
+        writes << [path, args]
+        { 'state' => 'APPROVED', 'commit_id' => 'head', 'user' => { 'id' => reviewer::BOT_ID } }
+      else raise "Unexpected GitHub request: #{path}"
+      end
+    end
+    raw_lock = ->(_repo, sha) { lock('tool' => (sha == 'base' ? '0.5.7' : to)) }
+    reviewer.stub(:api, api) do
+      reviewer.stub(:review_state, state) do
+        reviewer.stub(:raw_lock, raw_lock) do
+          capture_io { reviewer.approve(repo, 30, policy) }
+        end
+      end
+    end
+    writes
+  end
 
   def workflow_pin(hex)
     <<~YAML

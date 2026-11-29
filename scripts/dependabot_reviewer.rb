@@ -1,5 +1,6 @@
 require 'json'
 require 'open3'
+require 'uri'
 require 'yaml'
 require_relative 'dependabot_actions'
 
@@ -11,6 +12,7 @@ module DependabotReviewer
   DEPENDABOT = 'dependabot[bot]'.freeze
   ACTIONS_BOT = 'github-actions[bot]'.freeze
   ACTIONS_APP_ID = 15_368
+  HUMAN_REVIEW_LABEL = 'Human Review Needed'.freeze
   REPOSITORIES = JSON.parse(File.read(File.join(__dir__, 'dependabot-repositories.json'))).freeze
   SECTIONS = %w[dependencies devDependencies optionalDependencies].freeze
   DIRECT_TYPES = %w[direct:production direct:development].freeze
@@ -153,14 +155,21 @@ module DependabotReviewer
     JSON.parse(result).fetch('data').fetch('repository').fetch('pullRequest')
   end
 
-  def self.target?(pr, repository)
+  def self.dependabot_pr?(pr, repository)
     policy = REPOSITORIES[repository]
     return false unless policy
 
     pr.values_at('state', 'draft') == ['open', false] && pr.dig('user', 'login') == DEPENDABOT &&
       pr.dig('base', 'ref') == policy.fetch('branch') && pr.dig('head', 'repo', 'full_name') == repository &&
-      (pr.dig('head', 'ref').start_with?('dependabot/npm_and_yarn/') ||
-       (policy.key?('actions') && pr.dig('head', 'ref').start_with?(DependabotActions::BRANCH_PREFIX)))
+      pr.dig('head', 'ref').start_with?('dependabot/')
+  end
+
+  def self.target?(pr, repository)
+    return false unless dependabot_pr?(pr, repository)
+
+    ref = pr.dig('head', 'ref')
+    ref.start_with?('dependabot/npm_and_yarn/') ||
+      (REPOSITORIES.fetch(repository).key?('actions') && ref.start_with?(DependabotActions::BRANCH_PREFIX))
   end
 
   def self.run(repository, slug)
@@ -170,7 +179,7 @@ module DependabotReviewer
     return unless rules_match?(repository, policy)
 
     open_pulls(repository, policy.fetch('branch')).each do |pr|
-      approve(repository, pr.fetch('number'), policy) if target?(pr, repository)
+      approve(repository, pr.fetch('number'), policy) if dependabot_pr?(pr, repository)
     end
   end
 
@@ -215,10 +224,13 @@ module DependabotReviewer
   def self.approve(repository, number, policy)
     path = "pulls/#{number}"
     pr = api(repository, path)
-    return unless target?(pr, repository) && (1..2).cover?(pr['commits'])
+    return unless dependabot_pr?(pr, repository)
 
     sha = pr.dig('head', 'sha')
-    return puts "#{repository}##{number} is not ready for automatic approval." unless needs_approval?(review_state(repository, number), sha)
+    state = review_state(repository, number)
+    unless needs_approval?(state, sha) || (human_review_label?(pr) && approved_head?(state, sha))
+      return puts "#{repository}##{number} is not ready for automatic approval."
+    end
 
     unless required_checks_passed?(repository, sha, policy.fetch('required_checks'))
       return puts "#{repository}##{number} is waiting for required checks on #{sha}."
@@ -226,22 +238,54 @@ module DependabotReviewer
 
     branch = policy.fetch('branch')
     base = branch_head(repository, branch)
-    unless eligible?(repository, pr, base, sha, policy)
-      return puts "#{repository}##{number} is outside the update policy or no longer up to date."
+    eligible = target?(pr, repository) && (1..2).cover?(pr['commits']) && eligible?(repository, pr, base, sha, policy)
+    if !eligible && api(repository, "compare/#{base}...#{sha}?per_page=1").fetch('behind_by') != 0
+      return puts "#{repository}##{number} is not up to date with #{branch}."
     end
 
     current = api(repository, path)
-    return unless target?(current, repository) && current.dig('head', 'sha') == sha
+    return unless dependabot_pr?(current, repository) && current.dig('head', 'sha') == sha
     return unless branch_head(repository, branch) == base
-    return unless needs_approval?(review_state(repository, number), sha)
+    state = review_state(repository, number)
+    if needs_approval?(state, sha)
+      unless eligible
+        puts "#{repository}##{number} is outside the update policy and needs human review."
+        add_human_review_label(repository, number) unless human_review_label?(current)
+        return
+      end
 
-    review = api(repository, "#{path}/reviews", '-X', 'POST', '-f', 'event=APPROVE', '-f', "commit_id=#{sha}",
-                 '-f', 'body=Automated approval: required CI checks passed for this eligible Dependabot revision.')
-    unless review.values_at('state', 'commit_id') == ['APPROVED', sha] && review.dig('user', 'id') == BOT_ID
-      abort 'GitHub did not record the expected app approval.'
+      review = api(repository, "#{path}/reviews", '-X', 'POST', '-f', 'event=APPROVE', '-f', "commit_id=#{sha}",
+                   '-f', 'body=Automated approval: required CI checks passed for this eligible Dependabot revision.')
+      unless review.values_at('state', 'commit_id') == ['APPROVED', sha] && review.dig('user', 'id') == BOT_ID
+        abort 'GitHub did not record the expected app approval.'
+      end
+
+      puts "#{BOT} approved commit #{sha} for #{repository}##{number}."
+    elsif !eligible || !approved_head?(state, sha)
+      return
     end
 
-    puts "#{BOT} approved commit #{sha} for #{repository}##{number}."
+    if human_review_label?(current)
+      label = URI::DEFAULT_PARSER.escape(HUMAN_REVIEW_LABEL)
+      api(repository, "issues/#{number}/labels/#{label}", '-X', 'DELETE')
+    end
+  end
+
+  def self.approved_head?(state, sha)
+    state.values_at('headRefOid', 'reviewDecision', 'mergeStateStatus') == [sha, 'APPROVED', 'CLEAN']
+  end
+
+  def self.human_review_label?(pr)
+    pr.fetch('labels').any? { |label| label.fetch('name').casecmp?(HUMAN_REVIEW_LABEL) }
+  end
+
+  def self.add_human_review_label(repository, number)
+    labels = api(repository, 'labels?per_page=100', '--paginate', '--slurp').flatten(1)
+    unless labels.any? { |label| label.fetch('name').casecmp?(HUMAN_REVIEW_LABEL) }
+      api(repository, 'labels', '-X', 'POST', '-f', "name=#{HUMAN_REVIEW_LABEL}", '-f', 'color=fbca04',
+          '-f', 'description=Dependabot update outside the automatic approval policy')
+    end
+    api(repository, "issues/#{number}/labels", '-X', 'POST', '-f', "labels[]=#{HUMAN_REVIEW_LABEL}")
   end
 
   def self.raw_lock(repository, sha)

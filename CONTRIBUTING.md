@@ -137,6 +137,14 @@ checks out dependency branches or runs their code. Additional repositories
 require a reviewed workflow change defining their target, protections and
 dependency policy, not another copy of the key.
 
+On opted-in repositories, the reviewer adds `Human Review Needed` to an open,
+up-to-date Dependabot PR when all required checks pass, a review is still needed,
+and the current revision is outside the automatic approval policy. Pending or
+failed checks, stale branches, and API failures do not trigger the label.
+The reviewer creates the label on first use and removes it when the PR becomes
+eligible for automatic approval. The label does not change branch protection or
+merge eligibility.
+
 Lufa-Design-System requires `DS Packages CI` and `Playwright Component Tests`
 in addition to the `Check-lint` and `validate-changesets` checks used by
 Lufa-Core. All four must pass on the same commit.
