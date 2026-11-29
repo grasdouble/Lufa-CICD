@@ -25,5 +25,10 @@
     "fresh_reviews": true,
     "extra_manifests": ["terminal/package.json", "web/package.json"],
     "no_bump_manifests": ["web/package.json"]
+  },
+  "grasdouble/sebastien-lemouillour.fr": {
+    "branch": "main",
+    "required_checks": ["Check-lint", "Check-test", "validate-changesets"],
+    "fresh_reviews": true
   }
 }
