@@ -8,21 +8,23 @@ module DependabotActions
   USES = %r{\A( *(?:- +)?uses: +)([\w.-]+/[\w.-]+(?:/[\w.-]+)*)@([a-f0-9]{40})( *(?:\#[^\r\n]*)?\r?\n?)\z}
   UPDATE = /\AUpdates `([^`]+)` from (\S+) to (\S+)\n?\z/
 
-  def self.eligible?(commits, base, head, changed_files, allowlist:, load_workflow:, tag_sha: method(:public_tag_sha))
-    return false unless commits.length == 1
+  def self.rejection_reason(commits, base, head, changed_files, allowlist:, load_workflow:, tag_sha: method(:public_tag_sha))
+    return 'GitHub Actions updates require exactly one signed Dependabot commit.' unless commits.length == 1
 
     commit = commits.first
-    return false unless commit['sha'] == head && commit.dig('author', 'login') == 'dependabot[bot]' &&
-                        commit.dig('commit', 'verification', 'verified') == true &&
-                        commit.fetch('parents').map { |parent| parent['sha'] } == [base]
-
-    files = commit.fetch('files')
-    return false unless files.length == changed_files && !files.empty? && files.all? do |file|
-      file['status'] == 'modified' && allowlist.key?(file['filename'])
+    unless commit['sha'] == head && commit.dig('author', 'login') == 'dependabot[bot]' &&
+           commit.dig('commit', 'verification', 'verified') == true && commit.fetch('parents').map { |parent| parent['sha'] } == [base]
+      return 'The reviewed revision must be a verified, signed Dependabot commit directly on the current target branch.'
     end
 
+    files = commit.fetch('files')
+    allowed_files = files.length == changed_files && !files.empty? && files.all? do |file|
+      file['status'] == 'modified' && allowlist.key?(file['filename'])
+    end
+    return 'The PR must only modify existing workflow files on the repository allowlist.' unless allowed_files
+
     versions = patch_versions(commit.dig('commit', 'message'))
-    return false unless versions && !versions.empty?
+    return 'Dependabot metadata must identify stable patch upgrades only for GitHub Actions.' unless versions && !versions.empty?
 
     pins = {}
     files.each do |file|
@@ -30,28 +32,29 @@ module DependabotActions
       before = load_workflow.call(path, base)
       after = load_workflow.call(path, head)
       changes = changed_pins(before, after, allowlist.fetch(path))
-      return false unless changes && !changes.empty?
+      return 'Workflow changes must be limited to SHA pin updates for existing allowlisted actions.' unless changes && !changes.empty?
 
       changes.each do |name, old_sha, new_sha|
         pair = [old_sha, new_sha]
-        return false if pins.key?(name) && pins[name] != pair
+        return 'The same action has inconsistent SHA pin changes across workflows.' if pins.key?(name) && pins[name] != pair
 
         pins[name] = pair
       end
     end
-    return false unless pins.keys.sort == versions.keys.sort
+    return 'The actions changed in the workflows do not match the updates declared by Dependabot.' unless pins.keys.sort == versions.keys.sort
 
     tags = {}
-    pins.all? do |name, shas|
+    pins.each do |name, shas|
       upstream = name.split('/', 3).first(2).join('/')
-      versions.fetch(name).zip(shas).all? do |version, sha|
+      versions.fetch(name).zip(shas).each do |version, sha|
         key = [upstream, version]
         tags[key] = tag_sha.call(upstream, version) unless tags.key?(key)
-        tags[key] == sha
+        return 'An action pin could not be verified against its official upstream release tag.' unless tags[key] == sha
       end
     end
+    nil
   rescue Psych::SyntaxError
-    false
+    'A workflow could not be parsed as YAML.'
   end
 
   def self.patch_versions(message)

@@ -59,22 +59,29 @@ module DependabotReviewer
     end
   end
 
-  def self.dependency_commit(commits, base, head, number, changed_files, extra_manifests: [], no_bump_manifests: [])
-    return unless (1..2).cover?(commits.length) && commits.last['sha'] == head
+  def self.dependency_commit_rejection(commits, base, head, number, changed_files, extra_manifests: [], no_bump_manifests: [])
+    unless (1..2).cover?(commits.length) && commits.last['sha'] == head
+      return 'The commit list does not match the reviewed revision or contains unexpected commits.'
+    end
 
     update, changeset = commits
-    return unless update.dig('author', 'login') == DEPENDABOT && update.dig('commit', 'verification', 'verified') == true
-    return unless update.fetch('parents').map { |parent| parent['sha'] } == [base]
+    unless update.dig('author', 'login') == DEPENDABOT && update.dig('commit', 'verification', 'verified') == true
+      return 'The first commit must be a verified, signed Dependabot commit.'
+    end
+    return 'The Dependabot commit must be based directly on the current target branch.' unless update.fetch('parents').map { |parent| parent['sha'] } == [base]
 
     files = update.fetch('files')
-    return unless files.any? { |file| file['filename'] == 'pnpm-lock.yaml' } && files.all? do |file|
+    allowed_files = files.any? { |file| file['filename'] == 'pnpm-lock.yaml' } && files.all? do |file|
       name = file.fetch('filename')
       file['status'] == 'modified' && (name == 'pnpm-lock.yaml' || MANIFEST.match?(name) || extra_manifests.include?(name))
     end
+    return 'The Dependabot commit must update `pnpm-lock.yaml` and may only also modify supported `package.json` files.' unless allowed_files
 
     changeset_count = 0
     if changeset
-      return unless changeset.dig('author', 'login') == ACTIONS_BOT && changeset.fetch('parents').map { |parent| parent['sha'] } == [update['sha']]
+      unless changeset.dig('author', 'login') == ACTIONS_BOT && changeset.fetch('parents').map { |parent| parent['sha'] } == [update['sha']]
+        return 'The second commit must be the generated Changeset commit from GitHub Actions, directly after the Dependabot commit.'
+      end
       paths = [".changeset/dependabot-pr-#{number}.md"]
       if !no_bump_manifests.empty?
         manifests = files.map { |file| file.fetch('filename') }.grep(%r{/package\.json\z})
@@ -83,13 +90,13 @@ module DependabotReviewer
         end
       end
       entries = changeset.fetch('files').map { |file| file.values_at('filename', 'status') }
-      return unless entries.sort == paths.map { |path| [path, 'added'] }.sort
+      return 'The second commit must only add the expected Changeset files.' unless entries.sort == paths.map { |path| [path, 'added'] }.sort
 
       changeset_count = paths.length
     end
-    return unless changed_files == files.length + changeset_count
+    return 'The PR diff contains changes not accounted for by the dependency and Changeset commits.' unless changed_files == files.length + changeset_count
 
-    update
+    nil
   end
 
   def self.metadata(commit)
@@ -111,26 +118,32 @@ module DependabotReviewer
     end
   end
 
-  def self.eligible_versions?(updates, parent_lock, head_lock)
-    return false unless updates.is_a?(Array) && !updates.empty? && updates.all? do |update|
+  def self.version_rejection(updates, parent_lock, head_lock)
+    direct_updates = updates.is_a?(Array) && !updates.empty? && updates.all? do |update|
       update['dependency-name'].is_a?(String) && DIRECT_TYPES.include?(update['dependency-type'])
     end
+    return 'Dependabot metadata must identify updates to direct production or development dependencies.' unless direct_updates
 
     before = direct_versions(parent_lock)
     after = direct_versions(head_lock)
     changed = (before.keys | after.keys).select { |key| before[key] != after[key] }
-    return false unless changed.map(&:last).uniq.sort == updates.map { |update| update.fetch('dependency-name') }.uniq.sort
+    unless changed.map(&:last).uniq.sort == updates.map { |update| update.fetch('dependency-name') }.uniq.sort
+      return 'The direct dependency changes in the lockfile do not match the updates declared by Dependabot.'
+    end
 
-    changed.all? do |key|
+    changed.each do |key|
       from, to = before[key], after[key]
-      next false unless VERSION.match?(from) && VERSION.match?(to)
+      return 'Every updated dependency must resolve to a stable version before and after the change.' unless VERSION.match?(from) && VERSION.match?(to)
 
       old_version = from.split('.').map(&:to_i)
       new_version = to.split('.').map(&:to_i)
-      next false if old_version.first.zero? && old_version[1] != new_version[1]
-
-      old_version.first == new_version.first && (old_version <=> new_version).negative?
+      return "`#{from}` → `#{to}` changes the major version." if old_version.first != new_version.first
+      if old_version.first.zero? && old_version[1] != new_version[1]
+        return "`#{from}` → `#{to}` is not eligible: only patch updates are allowed for `0.x` dependencies."
+      end
+      return "`#{from}` → `#{to}` is not a version upgrade." unless (old_version <=> new_version).negative?
     end
+    nil
   end
 
   def self.review_state(repository, number)
@@ -206,19 +219,30 @@ module DependabotReviewer
     checks_passed?(checks, sha, required_checks)
   end
 
-  def self.eligible?(repository, pr, base, sha, policy)
+  def self.update_rejection(repository, pr, base, sha, policy)
     number = pr.fetch('number')
+    actions = pr.dig('head', 'ref').start_with?(DependabotActions::BRANCH_PREFIX)
+    unless target?(pr, repository)
+      return actions ? 'GitHub Actions updates are not enabled for this repository.' : 'This dependency ecosystem is not enabled for automatic approval.'
+    end
+
+    count = pr.fetch('commits')
+    if actions
+      return "This PR contains #{count} commits; GitHub Actions updates require exactly one signed Dependabot commit." unless count == 1
+    elsif !(1..2).cover?(count)
+      return "This PR contains #{count} commits; npm updates allow one signed Dependabot commit and at most one generated Changeset commit."
+    end
     commits = api(repository, "pulls/#{number}/commits").map { |commit| api(repository, "commits/#{commit.fetch('sha')}") }
     changed_files = pr.fetch('changed_files')
-    if pr.dig('head', 'ref').start_with?(DependabotActions::BRANCH_PREFIX)
-      DependabotActions.eligible?(commits, base, sha, changed_files, allowlist: policy.fetch('actions'),
-                                  load_workflow: ->(file, ref) { raw_file(repository, file, ref) })
-    else
-      update = dependency_commit(commits, base, sha, number, changed_files,
-                                 extra_manifests: policy.fetch('extra_manifests', []),
-                                 no_bump_manifests: policy.fetch('no_bump_manifests', []))
-      update && eligible_versions?(metadata(update), raw_lock(repository, base), raw_lock(repository, sha))
+    if actions
+      return DependabotActions.rejection_reason(commits, base, sha, changed_files, allowlist: policy.fetch('actions'),
+                                               load_workflow: ->(file, ref) { raw_file(repository, file, ref) })
     end
+
+    reason = dependency_commit_rejection(commits, base, sha, number, changed_files,
+                                         extra_manifests: policy.fetch('extra_manifests', []),
+                                         no_bump_manifests: policy.fetch('no_bump_manifests', []))
+    reason || version_rejection(metadata(commits.first), raw_lock(repository, base), raw_lock(repository, sha))
   end
 
   def self.approve(repository, number, policy)
@@ -238,8 +262,8 @@ module DependabotReviewer
 
     branch = policy.fetch('branch')
     base = branch_head(repository, branch)
-    eligible = target?(pr, repository) && (1..2).cover?(pr['commits']) && eligible?(repository, pr, base, sha, policy)
-    if !eligible && api(repository, "compare/#{base}...#{sha}?per_page=1").fetch('behind_by') != 0
+    reason = update_rejection(repository, pr, base, sha, policy)
+    if reason && api(repository, "compare/#{base}...#{sha}?per_page=1").fetch('behind_by') != 0
       return puts "#{repository}##{number} is not up to date with #{branch}."
     end
 
@@ -248,9 +272,9 @@ module DependabotReviewer
     return unless branch_head(repository, branch) == base
     state = review_state(repository, number)
     if needs_approval?(state, sha)
-      unless eligible
-        puts "#{repository}##{number} is outside the update policy and needs human review."
-        add_human_review_label(repository, number) unless human_review_label?(current)
+      if reason
+        puts "#{repository}##{number} needs human review: #{reason}"
+        mark_human_review_needed(repository, number, sha, reason) unless human_review_label?(current)
         return
       end
 
@@ -261,7 +285,7 @@ module DependabotReviewer
       end
 
       puts "#{BOT} approved commit #{sha} for #{repository}##{number}."
-    elsif !eligible || !approved_head?(state, sha)
+    elsif reason || !approved_head?(state, sha)
       return
     end
 
@@ -279,12 +303,14 @@ module DependabotReviewer
     pr.fetch('labels').any? { |label| label.fetch('name').casecmp?(HUMAN_REVIEW_LABEL) }
   end
 
-  def self.add_human_review_label(repository, number)
+  def self.mark_human_review_needed(repository, number, sha, reason)
     labels = api(repository, 'labels?per_page=100', '--paginate', '--slurp').flatten(1)
     unless labels.any? { |label| label.fetch('name').casecmp?(HUMAN_REVIEW_LABEL) }
       api(repository, 'labels', '-X', 'POST', '-f', "name=#{HUMAN_REVIEW_LABEL}", '-f', 'color=fbca04',
           '-f', 'description=Dependabot update outside the automatic approval policy')
     end
+    body = "**Human review needed.** #{reason}\n\nEvaluated commit: `#{sha}`."
+    api(repository, "issues/#{number}/comments", '-X', 'POST', '-f', "body=#{body}")
     api(repository, "issues/#{number}/labels", '-X', 'POST', '-f', "labels[]=#{HUMAN_REVIEW_LABEL}")
   end
 

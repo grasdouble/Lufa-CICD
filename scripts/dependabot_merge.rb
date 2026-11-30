@@ -46,7 +46,7 @@ module DependabotMerge
 
     branch = policy.fetch('branch')
     base = Policy.branch_head(repository, branch)
-    return unless Policy.eligible?(repository, pr, base, sha, policy)
+    return if Policy.update_rejection(repository, pr, base, sha, policy)
 
     current = Policy.api(repository, path)
     return unless Policy.target?(current, repository) && current.dig('head', 'sha') == sha

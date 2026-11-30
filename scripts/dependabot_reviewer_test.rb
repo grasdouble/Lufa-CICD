@@ -88,17 +88,17 @@ class DependabotReviewerTest < Minitest::Test
   def test_uses_resolved_versions_and_rejects_an_unlisted_or_major_update
     updates = [{ 'dependency-name' => 'tool', 'dependency-type' => 'direct:development', 'dependency-version' => '4.2.3' }]
     before = lock('tool' => '4.1.17(peer@1.0.0)', 'other' => '1.2.3')
-    assert DependabotReviewer.eligible_versions?(updates, before, lock('tool' => '4.3.5', 'other' => '1.2.3'))
-    refute DependabotReviewer.eligible_versions?(updates, before, lock('tool' => '5.0.0', 'other' => '1.2.3'))
-    refute DependabotReviewer.eligible_versions?(updates, before, lock('tool' => '4.3.5', 'other' => '1.2.4'))
+    assert_nil DependabotReviewer.version_rejection(updates, before, lock('tool' => '4.3.5', 'other' => '1.2.3'))
+    assert_match(/major version/, DependabotReviewer.version_rejection(updates, before, lock('tool' => '5.0.0', 'other' => '1.2.3')))
+    assert_match(/do not match/, DependabotReviewer.version_rejection(updates, before, lock('tool' => '4.3.5', 'other' => '1.2.4')))
   end
 
   def test_grouped_updates_accept_a_zero_major_patch_but_not_a_minor_or_prerelease
     updates = %w[tool other].map { |name| { 'dependency-name' => name, 'dependency-type' => 'direct:development' } }
     before = lock('tool' => '0.5.7', 'other' => '1.2.3')
-    assert DependabotReviewer.eligible_versions?(updates, before, lock('tool' => '0.5.8', 'other' => '1.3.0'))
+    assert_nil DependabotReviewer.version_rejection(updates, before, lock('tool' => '0.5.8', 'other' => '1.3.0'))
     %w[0.6.0 0.5.8-rc.1].each do |version|
-      refute DependabotReviewer.eligible_versions?(updates, before, lock('tool' => version, 'other' => '1.3.0'))
+      assert DependabotReviewer.version_rejection(updates, before, lock('tool' => version, 'other' => '1.3.0'))
     end
   end
 
@@ -108,10 +108,10 @@ class DependabotReviewerTest < Minitest::Test
                'files' => [{ 'filename' => 'pnpm-lock.yaml', 'status' => 'modified' }] }
     changeset = { 'sha' => 'head', 'author' => { 'login' => 'github-actions[bot]' }, 'parents' => [{ 'sha' => 'update' }],
                   'files' => [{ 'filename' => '.changeset/dependabot-pr-326.md', 'status' => 'added' }] }
-    assert DependabotReviewer.dependency_commit([update, changeset], 'base', 'head', 326, 2)
-    refute DependabotReviewer.dependency_commit([update, changeset], 'base', 'head', 325, 2)
-    refute DependabotReviewer.dependency_commit([update, changeset], 'old', 'head', 326, 2)
-    refute DependabotReviewer.dependency_commit([update, changeset], 'base', 'head', 326, 3)
+    assert_nil DependabotReviewer.dependency_commit_rejection([update, changeset], 'base', 'head', 326, 2)
+    assert DependabotReviewer.dependency_commit_rejection([update, changeset], 'base', 'head', 325, 2)
+    assert DependabotReviewer.dependency_commit_rejection([update, changeset], 'old', 'head', 326, 2)
+    assert DependabotReviewer.dependency_commit_rejection([update, changeset], 'base', 'head', 326, 3)
   end
 
   def test_requires_both_generated_files_only_for_an_opted_in_mixed_workspace_update
@@ -126,16 +126,16 @@ class DependabotReviewerTest < Minitest::Test
                   'files' => [no_bump, patch] }
     options = { extra_manifests: %w[terminal/package.json web/package.json], no_bump_manifests: ['web/package.json'] }
     reviewer = DependabotReviewer
-    assert_equal update, reviewer.dependency_commit([update, changeset], 'base', 'head', 30, 5, **options)
-    refute reviewer.dependency_commit([update, changeset], 'base', 'head', 30, 5, extra_manifests: options[:extra_manifests])
-    refute reviewer.dependency_commit([update, changeset.merge('files' => [patch])], 'base', 'head', 30, 4, **options)
-    refute reviewer.dependency_commit([update, changeset.merge('files' => [patch, no_bump.merge('status' => 'modified')])],
-                                     'base', 'head', 30, 5, **options)
+    assert_nil reviewer.dependency_commit_rejection([update, changeset], 'base', 'head', 30, 5, **options)
+    assert reviewer.dependency_commit_rejection([update, changeset], 'base', 'head', 30, 5, extra_manifests: options[:extra_manifests])
+    assert reviewer.dependency_commit_rejection([update, changeset.merge('files' => [patch])], 'base', 'head', 30, 4, **options)
+    assert reviewer.dependency_commit_rejection([update, changeset.merge('files' => [patch, no_bump.merge('status' => 'modified')])],
+                                              'base', 'head', 30, 5, **options)
 
     private_only = update.merge('files' => files.reject { |file| file['filename'] == 'terminal/package.json' })
-    assert_equal private_only, reviewer.dependency_commit([private_only, changeset.merge('files' => [patch])],
-                                                           'base', 'head', 30, 3, **options)
-    refute reviewer.dependency_commit([private_only, changeset], 'base', 'head', 30, 4, **options)
+    assert_nil reviewer.dependency_commit_rejection([private_only, changeset.merge('files' => [patch])],
+                                                   'base', 'head', 30, 3, **options)
+    assert reviewer.dependency_commit_rejection([private_only, changeset], 'base', 'head', 30, 4, **options)
   end
 
   def test_workflow_patch_requires_both_pins_to_match_official_release_tags
@@ -179,15 +179,29 @@ class DependabotReviewerTest < Minitest::Test
 
   def test_labels_a_green_current_pr_with_a_zero_major_minor_update_without_approving_it
     writes = review_writes(to: '0.6.0')
-    assert_equal ['labels', 'issues/30/labels'], writes.map(&:first)
+    assert_equal ['labels', 'issues/30/comments', 'issues/30/labels'], writes.map(&:first)
     assert_includes writes.first.last, 'name=Human Review Needed'
+    assert_match(/0\.5\.7.*0\.6\.0.*only patch updates/, writes[1].last.last)
     assert_equal ['-X', 'POST', '-f', 'labels[]=Human Review Needed'], writes.last.last
     assert_empty review_writes(to: '0.6.0', labeled: true)
   end
 
   def test_labels_an_unsupported_ecosystem_without_approving_it
     writes = review_writes(ref: 'dependabot/github_actions/update', label_exists: true)
-    assert_equal [['issues/30/labels', ['-X', 'POST', '-f', 'labels[]=Human Review Needed']]], writes
+    assert_equal ['issues/30/comments', 'issues/30/labels'], writes.map(&:first)
+    assert_match(/GitHub Actions updates are not enabled/, writes.first.last.last)
+  end
+
+  def test_explains_the_extra_commit_on_a_green_minor_update
+    writes = review_writes(from: '1.81.0', to: '1.82.0', commit_count: 3, label_exists: true)
+    assert_equal ['issues/30/comments', 'issues/30/labels'], writes.map(&:first)
+    assert_match(/3 commits.*at most one generated Changeset commit/, writes.first.last.last)
+  end
+
+  def test_explains_unrelated_files_in_the_changeset_commit
+    writes = review_writes(to: '0.5.8', commit_count: 2, label_exists: true)
+    assert_equal ['issues/30/comments', 'issues/30/labels'], writes.map(&:first)
+    assert_match(/second commit must only add the expected Changeset/, writes.first.last.last)
   end
 
   def test_leaves_labels_alone_while_checks_or_branch_freshness_are_unresolved
@@ -212,8 +226,8 @@ class DependabotReviewerTest < Minitest::Test
 
   private
 
-  def review_writes(to: '0.6.0', labeled: false, label_exists: false, conclusion: 'success', behind: 0,
-                    latest_head: 'head', latest_base: 'base', already_approved: false,
+  def review_writes(from: '0.5.7', to: '0.6.0', labeled: false, label_exists: false, conclusion: 'success', behind: 0,
+                    latest_head: 'head', latest_base: 'base', already_approved: false, commit_count: 1,
                     ref: 'dependabot/npm_and_yarn/update')
     reviewer = DependabotReviewer
     repo = 'grasdouble/Kitia'
@@ -221,12 +235,13 @@ class DependabotReviewerTest < Minitest::Test
     labels = [{ 'name' => 'dependencies' }]
     labels << { 'name' => 'Human Review Needed' } if labeled
     pr = {
-      'number' => 30, 'state' => 'open', 'draft' => false, 'commits' => 1, 'changed_files' => 1,
+      'number' => 30, 'state' => 'open', 'draft' => false, 'commits' => commit_count, 'changed_files' => commit_count == 2 ? 3 : 1,
       'user' => { 'login' => 'dependabot[bot]' }, 'labels' => labels, 'base' => { 'ref' => 'main' },
       'head' => { 'ref' => ref, 'sha' => 'head', 'repo' => { 'full_name' => repo } }
     }
     commit = {
-      'sha' => 'head', 'author' => { 'login' => 'dependabot[bot]' }, 'parents' => [{ 'sha' => behind == 1 ? 'old' : 'base' }],
+      'sha' => commit_count == 2 ? 'update' : 'head', 'author' => { 'login' => 'dependabot[bot]' },
+      'parents' => [{ 'sha' => behind == 1 ? 'old' : 'base' }],
       'commit' => {
         'verification' => { 'verified' => true },
         'message' => "Update dependencies\n\n---\nupdated-dependencies:\n- dependency-name: tool\n  dependency-type: direct:development\n...\n"
@@ -250,14 +265,18 @@ class DependabotReviewerTest < Minitest::Test
         { 'object' => { 'sha' => bases == 1 ? 'base' : latest_base } }
       when 'commits/head/check-runs?filter=latest&per_page=100'
         { 'check_runs' => policy.fetch('required_checks').map { |name| check(name).merge('conclusion' => conclusion) } }
-      when 'pulls/30/commits' then [{ 'sha' => 'head' }]
-      when 'commits/head' then commit
+      when 'pulls/30/commits' then (commit_count == 2 ? %w[update head] : ['head']).map { |sha| { 'sha' => sha } }
+      when 'commits/update' then commit
+      when 'commits/head'
+        commit_count == 2 ? { 'sha' => 'head', 'author' => { 'login' => 'github-actions[bot]' }, 'parents' => [{ 'sha' => 'update' }],
+                              'files' => [{ 'filename' => '.changeset/dependabot-pr-30.md', 'status' => 'added' },
+                                          { 'filename' => 'AGENTS.md', 'status' => 'modified' }] } : commit
       when 'compare/base...head?per_page=1'
         raise behind if behind.is_a?(Exception)
 
         { 'behind_by' => behind }
       when 'labels?per_page=100' then [label_exists ? [{ 'name' => 'Human Review Needed' }] : []]
-      when 'labels', 'issues/30/labels', 'issues/30/labels/Human%20Review%20Needed'
+      when 'labels', 'issues/30/comments', 'issues/30/labels', 'issues/30/labels/Human%20Review%20Needed'
         writes << [path, args]
       when 'pulls/30/reviews'
         writes << [path, args]
@@ -265,7 +284,7 @@ class DependabotReviewerTest < Minitest::Test
       else raise "Unexpected GitHub request: #{path}"
       end
     end
-    raw_lock = ->(_repo, sha) { lock('tool' => (sha == 'base' ? '0.5.7' : to)) }
+    raw_lock = ->(_repo, sha) { lock('tool' => (sha == 'base' ? from : to)) }
     reviewer.stub(:api, api) do
       reviewer.stub(:review_state, state) do
         reviewer.stub(:raw_lock, raw_lock) do
@@ -304,8 +323,8 @@ class DependabotReviewerTest < Minitest::Test
     load_workflow = ->(path, ref) { { [file, 'base'] => before, [file, 'head'] => after }.fetch([path, ref]) }
     tags = { ['github/codeql-action', '4.39.3'] => old_tag, ['github/codeql-action', version] => new_tag }
     allowlist = DependabotReviewer::REPOSITORIES.fetch('grasdouble/Lufa-Design-System').fetch('actions')
-    DependabotActions.eligible?(commits, 'base', followup ? 'automation' : 'head', 1, allowlist: allowlist,
-                                load_workflow: load_workflow, tag_sha: ->(repo, tag) { tags.fetch([repo, tag], nil) })
+    DependabotActions.rejection_reason(commits, 'base', followup ? 'automation' : 'head', 1, allowlist: allowlist,
+                                       load_workflow: load_workflow, tag_sha: ->(repo, tag) { tags.fetch([repo, tag], nil) }).nil?
   end
 
   def test_rules

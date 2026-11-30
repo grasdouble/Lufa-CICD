@@ -109,9 +109,13 @@ format. See the Kitia entry for both. Omit `actions` for an npm-only rollout.
    successful reviewer run alone does not mean a PR was approved. If no eligible
    update is available, keep the ruleset and wait for the next candidate.
 
-A green, up-to-date PR outside the policy can receive `Human Review Needed`;
-that label is not an approval. For an old branch blocked by a legacy generated
-commit, use [`@dependabot recreate`](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-pull-request-comment-commands)
+A green, up-to-date PR outside the policy can receive `Human Review Needed`.
+When the reviewer adds the label, it posts a comment explaining which policy
+check blocked automatic approval and which commit it evaluated. The label is
+not an approval.
+
+For an old branch blocked by a legacy generated commit, use
+[`@dependabot recreate`](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-pull-request-comment-commands)
 only after checking that it contains no manual work to preserve. Dependabot can
 close the PR instead if it no longer finds an applicable update.
 
