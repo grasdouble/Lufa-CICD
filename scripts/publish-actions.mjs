@@ -1,5 +1,5 @@
 import { validateAction } from './action-packages.mjs';
-import { optionalResource, readFileAtRef, resolveTag } from './github-files.mjs';
+import { assertReachableFromMain, optionalResource, readFileAtRef, resolveTag } from './github-files.mjs';
 
 function changelogEntry(changelog, version) {
   const lines = changelog.split(/\r?\n/);
@@ -36,6 +36,7 @@ export async function publishActions({ github, owner, repo, sha, actions }) {
       confirmedTags.push(tag);
       continue;
     }
+    if (existingSha) await assertReachableFromMain({ github, owner, repo, sha: existingSha, tag });
     const changelog = await readFileAtRef({ github, owner, repo, path: `${action.path}/CHANGELOG.md`, ref: target });
     planned.push({ tag, target, prerelease, body: changelogEntry(changelog, action.version), createTag: !existingSha });
   }

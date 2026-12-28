@@ -1,0 +1,16 @@
+# Only the release identity creates exact tags, so workflow and App tokens cannot
+# plant one. Separate from release-tags, whose rules have no bypass.
+# Storing this file does not apply it to GitHub.
+name: release-tag-creation
+target: tag
+enforcement: active
+bypass_actors:
+  - actor_id: null
+    actor_type: OrganizationAdmin
+    bypass_mode: always
+conditions:
+  ref_name:
+    exclude: []
+    include: ['refs/tags/*-v*.*.*']
+rules:
+  - type: creation

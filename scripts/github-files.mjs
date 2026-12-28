@@ -9,6 +9,14 @@ export async function optionalResource(request) {
   }
 }
 
+// Any `contents: write` token can create an exact tag and its release, on any commit.
+export async function assertReachableFromMain({ github, owner, repo, sha, tag }) {
+  const { data } = await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead: `${sha}...main`, per_page: 1 });
+  if (data.status !== 'ahead' && data.status !== 'identical') {
+    throw new Error(`Release commit is not reachable from main: ${tag} (${sha})`);
+  }
+}
+
 export async function readFileAtRef({ github, owner, repo, path, ref }) {
   const { data } = await github.rest.repos.getContent({ owner, repo, path, ref });
   if (data.type !== 'file' || data.encoding !== 'base64') throw new Error(`Invalid file: ${path}@${ref}`);

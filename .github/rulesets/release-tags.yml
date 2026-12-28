@@ -1,0 +1,13 @@
+# Exact release tags are immutable for everyone, administrators included.
+# Disable the ruleset to repair a wrong tag. Storing this file does not apply it.
+name: release-tags
+target: tag
+enforcement: active
+bypass_actors: []
+conditions:
+  ref_name:
+    exclude: []
+    include: ['refs/tags/*-v*.*.*']
+rules:
+  - type: deletion
+  - type: update

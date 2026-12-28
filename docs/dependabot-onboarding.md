@@ -53,8 +53,13 @@ and [review signal](https://github.com/grasdouble/sebastien-lemouillour.fr/blob/
 Adapt the repository and target branch in the event guards. The caller uses
 `grasdouble/Lufa-CICD/.github/workflows/dependabot-merge.yml@main` with
 `contents: write`, `pull-requests: read`, and `checks: read`. It passes no
-secrets. Keep the trusted `workflow_run` filters, a manual trigger, and a
-scheduled run to reconcile approvals that the event trigger missed.
+secrets. The `@main` reference is deliberate: the workflow reads the merge
+script and the repository registry at its own revision, so a pinned SHA would
+freeze the policy until every consumer updates it. Changes to `main` therefore
+reach consumers immediately and rely on its
+[ruleset](../.github/rulesets/README.md). Keep the trusted `workflow_run`
+filters, a manual trigger, and a scheduled run to reconcile approvals that the
+event trigger missed.
 
 The merge uses `GITHUB_TOKEN`, so its push does not start normal push workflows.
 If the consumer relies on a push-triggered release or CI workflow, explicitly

@@ -113,14 +113,17 @@ secret's repository access settings. Its token must have access to this
 repository's contents and pull requests. A GitHub App installation token can
 also be used if token generation is added before the release steps.
 
-Without this secret, the job uses `GITHUB_TOKEN`. That can manage PRs, tags and
-releases when repository settings allow it, but its generated PR events do not
-automatically trigger another Actions run. In that mode, run **Catalogue CI**
-manually on the version PR branch and verify required checks before merging.
+Without this secret, the job uses `GITHUB_TOKEN`. That can manage the version PR
+when repository settings allow it, but cannot publish, and its generated PR
+events do not automatically trigger another Actions run. In that mode, run
+**Catalogue CI** manually on the version PR branch and verify required checks
+before merging.
 
-Configure tag rules to protect exact `<action>-vX.Y.Z` tags while allowing the
-release identity to create and update `<action>-vX` aliases. If immutable GitHub
-releases are enabled, attach releases to exact tags only, not to moving aliases.
+The [repository rulesets](../.github/rulesets/README.md) keep exact
+`<action>-vX.Y.Z` tags immutable and reserve their creation, and the `<action>-vX`
+aliases, to organization administrators, so the secret must belong to one. If
+immutable GitHub releases are enabled, attach releases to exact tags only, not to
+moving aliases.
 
 ## Publication and recovery
 
@@ -131,6 +134,9 @@ the GitHub API, without invoking npm or `changeset publish`.
 
 Exact tags are never moved. If release creation fails after a tag was created, a
 retry reuses that tag's original commit and release notes, even if main advanced.
+A tag or release on a commit outside `main` stops the release job. Delete the
+rogue release and tag, disabling the `release-tags` ruleset for the deletion,
+then rerun the job.
 An existing release with a deleted tag or inconsistent metadata requires repair
 rather than silently recreating the tag at a different commit.
 
@@ -140,6 +146,7 @@ stable version for each configured action and major. It:
 - ignores drafts, prereleases and unrelated tags;
 - resolves exact tags to their actual commits, including annotated tags;
 - verifies each release against that action's `package.json` version at the tagged commit;
+- refuses to move an alias to a commit that is not reachable from `main`;
 - updates only major aliases, never exact version tags;
 - preserves newer aliases and fails on conflicting versions or unexpected majors;
 - reconciles existing releases on every successful release run, even when no new

@@ -7,7 +7,7 @@ const components = {
   'actions/setup-node-pnpm': { component: 'setup-node-pnpm' },
 };
 
-function client({ releases = [], refs = {}, versions = {}, tags = {} } = {}) {
+function client({ releases = [], refs = {}, versions = {}, tags = {}, compare = {} } = {}) {
   const writes = [];
   const missing = () => Object.assign(new Error('Not found'), { status: 404 });
   const listReleases = () => {};
@@ -21,6 +21,10 @@ function client({ releases = [], refs = {}, versions = {}, tags = {} } = {}) {
     rest: {
       repos: {
         listReleases,
+        compareCommitsWithBasehead: async ({ basehead }) => {
+          assert.ok(basehead.endsWith('...main'));
+          return { data: { status: compare[basehead.split('...')[0]] ?? 'ahead' } };
+        },
         getContent: async ({ path, ref }) => {
           assert.ok(path.endsWith('/package.json'));
           const version = versions[`${path}@${ref}`];
@@ -172,6 +176,30 @@ test('rejects an existing alias pointing to another major', async () => {
   });
   await assert.rejects(run(github), /major mismatch/i);
   assert.deepEqual(writes, []);
+});
+
+test('never moves an alias to a release whose commit is not reachable from main', async () => {
+  for (const status of ['diverged', 'behind']) {
+    const { github, writes } = client({
+      releases: [release('pr-comment-v1.9.9')],
+      refs: { 'tags/pr-comment-v1.9.9': commit('unmerged'), 'tags/pr-comment-v1': commit('old') },
+      versions: { 'actions/pr-comment/package.json@unmerged': '1.9.9', 'actions/pr-comment/package.json@old': '1.2.0' },
+      compare: { unmerged: status },
+    });
+    await assert.rejects(run(github), /not reachable from main: pr-comment-v1\.9\.9/);
+    assert.deepEqual(writes, []);
+  }
+});
+
+test('accepts a release on the current head of main', async () => {
+  const { github, writes } = client({
+    releases: [release('pr-comment-v1.2.0')],
+    refs: { 'tags/pr-comment-v1.2.0': commit('head') },
+    versions: { 'actions/pr-comment/package.json@head': '1.2.0' },
+    compare: { head: 'identical' },
+  });
+  await run(github);
+  assert.equal(writes.length, 1);
 });
 
 test('does not interpret permission failures as missing tags', async () => {

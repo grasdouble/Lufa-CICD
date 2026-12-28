@@ -10,7 +10,7 @@ const missing = () => Object.assign(new Error('Not found'), { status: 404 });
 const manifest = (version = '1.2.0') => JSON.stringify({ name: action.name, private: true, version });
 const notes = '# Action\n\n## 1.2.0\n\n### Patch Changes\n\n- fix: handle pagination.\n\n## 1.1.0\n\nOld notes.\n';
 
-function client({ refs = {}, releases = {}, files = {}, tags = {} } = {}) {
+function client({ refs = {}, releases = {}, files = {}, tags = {}, compare = {} } = {}) {
   const writes = [];
   const github = { rest: {
     git: {
@@ -25,6 +25,9 @@ function client({ refs = {}, releases = {}, files = {}, tags = {} } = {}) {
       },
     },
     repos: {
+      compareCommitsWithBasehead: async ({ basehead }) => (
+        { data: { status: compare[basehead.split('...')[0]] ?? 'ahead' } }
+      ),
       getContent: async ({ path, ref }) => {
         const content = files[`${path}@${ref}`];
         if (content === undefined) throw missing();
@@ -91,6 +94,16 @@ test('recovers from a release API failure using the existing exact tag, not the 
   assert.equal(writes.length, 1);
   assert.equal(writes[0][0], 'release');
   assert.equal(writes[0][1].target_commitish, 'original');
+});
+
+test('refuses to publish a tag planted on a commit outside main', async () => {
+  const { github, writes } = client({
+    refs: { 'tags/pr-comment-v1.2.0': { type: 'commit', sha: 'unmerged' } },
+    files: filesAt('unmerged'),
+    compare: { unmerged: 'diverged' },
+  });
+  await assert.rejects(run(github), /not reachable from main: pr-comment-v1\.2\.0/);
+  assert.deepEqual(writes, []);
 });
 
 test('unreleased bootstrap packages are not published before Changesets versions them', async () => {

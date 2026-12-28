@@ -1,17 +1,31 @@
-# Branch rulesets
+# Repository rulesets
 
-[`main.yml`](main.yml) defines the branch ruleset for `grasdouble/Lufa-CICD`. Committing or pushing the file does not apply it to GitHub. Changes made through the API or **Settings → Rules → Rulesets** take effect immediately.
+| File | Protects | Bypass |
+| --- | --- | --- |
+| [`main.yml`](main.yml) | The default branch: pull request and required checks | Organization administrators |
+| [`release-tags.yml`](release-tags.yml) | Exact `<action>-vX.Y.Z` tags: no move, no deletion | None |
+| [`release-tag-creation.yml`](release-tag-creation.yml) | Exact tags: no creation | Organization administrators |
+| [`major-aliases.yml`](major-aliases.yml) | `<action>-vX` aliases: no creation, move or deletion | Organization administrators |
+
+The release job creates exact tags and moves major aliases, so
+`LUFA_CI_SECRET_WRITE` must belong to an organization administrator. With the
+`GITHUB_TOKEN` fallback, publication is rejected. To repair a wrong exact tag,
+disable `release-tags` temporarily.
+
+Committing or pushing these files does not apply them to GitHub. Changes made through the API or **Settings → Rules → Rulesets** take effect immediately.
 
 ## Compare with GitHub
 
 Run these commands from the repository root in Bash. You need Ruby, `jq`, and an authenticated GitHub CLI. Applying changes requires repository administration write access.
 
+Set `file` to the ruleset to compare or apply:
+
 ```bash
 repo=grasdouble/Lufa-CICD
+file=.github/rulesets/main.yml
+desired=$(ruby -rjson -ryaml -e 'puts JSON.generate(YAML.safe_load(File.read(ARGV.fetch(0))))' "$file")
 ruleset_id=$(gh api "repos/$repo/rulesets?includes_parents=false" \
-  --jq '.[] | select(.name == "main" and .target == "branch") | .id')
-desired=$(ruby -rjson -ryaml -e 'puts JSON.generate(YAML.safe_load(File.read(ARGV.fetch(0))))' \
-  .github/rulesets/main.yml)
+  --jq ".[] | select(.name == $(jq .name <<< "$desired") and .target == $(jq .target <<< "$desired")) | .id")
 ```
 
 If the lookup succeeded and returned an ID, compare the live configuration with the YAML:
@@ -39,4 +53,4 @@ Only if the lookup succeeded and returned no ID, create the ruleset instead:
 printf '%s\n' "$desired" | gh api --method POST "repos/$repo/rulesets" --input -
 ```
 
-After applying, rerun the lookup and comparison or open [Settings → Rules → Rulesets](https://github.com/grasdouble/Lufa-CICD/settings/rules) to confirm that `main` is active and the intended protections are in place.
+After applying, rerun the lookup and comparison or open [Settings → Rules → Rulesets](https://github.com/grasdouble/Lufa-CICD/settings/rules) to confirm that the ruleset is active and the intended protections are in place.

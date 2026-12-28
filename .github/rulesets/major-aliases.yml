@@ -1,0 +1,18 @@
+# Major aliases move on each release, so the release identity needs the bypass:
+# LUFA_CI_SECRET_WRITE must belong to an organization administrator.
+# Storing this file does not apply it to GitHub.
+name: major-aliases
+target: tag
+enforcement: active
+bypass_actors:
+  - actor_id: null
+    actor_type: OrganizationAdmin
+    bypass_mode: always
+conditions:
+  ref_name:
+    exclude: ['refs/tags/*-v*.*.*']
+    include: ['refs/tags/*-v*']
+rules:
+  - type: creation
+  - type: deletion
+  - type: update

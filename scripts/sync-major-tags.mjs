@@ -1,4 +1,4 @@
-import { readFileAtRef, resolveTag } from './github-files.mjs';
+import { assertReachableFromMain, readFileAtRef, resolveTag } from './github-files.mjs';
 
 const stableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
@@ -51,6 +51,7 @@ export async function syncMajorTags({ github, owner, repo, components, confirmed
     if (await readVersion(path, sha) !== version) throw new Error(`Release version mismatch: ${tag}`);
     const currentSha = await resolveTag({ github, owner, repo, tag: alias, optional: true });
     if (sha === currentSha) continue;
+    await assertReachableFromMain({ github, owner, repo, sha, tag });
     if (currentSha) {
       const currentVersion = await readVersion(path, currentSha);
       if (currentVersion.split('.')[0] !== version.split('.')[0]) throw new Error(`Alias major mismatch: ${alias}`);
