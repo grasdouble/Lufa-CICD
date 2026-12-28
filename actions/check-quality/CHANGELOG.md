@@ -1,5 +1,11 @@
 # @grasdouble/cicd-check-quality
 
+## 2.0.1
+
+### Patch Changes
+
+- 7099037: fix: stop running the remaining checks when the job is cancelled.
+
 ## 2.0.0
 
 ### Major Changes

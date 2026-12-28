@@ -1,5 +1,11 @@
 # @grasdouble/cicd-check-changesets
 
+## 1.1.6
+
+### Patch Changes
+
+- 7099037: fix: require coverage for both packages when a file moves from one to another.
+
 ## 1.1.5
 
 ### Patch Changes
