@@ -43,3 +43,4 @@ jobs:
           head-branch: ${{ github.event.pull_request.head.ref }}
           pull-request-number: ${{ github.event.pull_request.number }}
           github-token: ${{ secrets.LUFA_CI_SECRET_DEPENDABOT }}
+          changeset-description: 'chore: update dependencies'

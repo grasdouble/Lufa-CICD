@@ -298,6 +298,9 @@ rules belong in the source package, not in this repository's generated copy.
   automation. Consumers own their workflows, runners, matrices and environments.
 - ✅ Extract shared steps into `actions/<name>/action.yml`.
 - ❌ Add a public `workflow_call` workflow as a catalogue component.
+- `dependabot-merge.yml` is the one intentional `workflow_call` workflow: it is
+  organization automation that owns its job permissions and event guard, which a
+  composite action cannot do. Do not register it as a catalogue component.
 - Register every public component in the root README catalogue.
 - Use two-space YAML indentation and kebab-case file and input names.
 - Action working directories refer to the caller's checkout. Load bundled scripts

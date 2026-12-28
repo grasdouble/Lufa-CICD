@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -288,6 +289,33 @@ test('builds a success comment listing all modified workspace packages', () => {
       '- ✅ `@example/two`',
     ].join('\n'),
   );
+});
+
+test('a file moved between packages modifies both of them', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'check-changesets-move-'));
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  const commit = () => {
+    git('add', '-A');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'change');
+    return git('rev-parse', 'HEAD');
+  };
+  try {
+    writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: '@example/root', private: true }));
+    writeFileSync(join(cwd, 'pnpm-workspace.yaml'), 'packages:\n  - packages/*\n');
+    for (const name of ['from', 'to']) {
+      mkdirSync(join(cwd, 'packages', name), { recursive: true });
+      writeFileSync(join(cwd, 'packages', name, 'package.json'), JSON.stringify({ name: `@example/${name}` }));
+    }
+    writeFileSync(join(cwd, 'packages', 'from', 'moved.js'), 'export const moved = true;\n');
+    git('init', '-q');
+    const baseSha = commit();
+    renameSync(join(cwd, 'packages', 'from', 'moved.js'), join(cwd, 'packages', 'to', 'moved.js'));
+    const headSha = commit();
+
+    assert.deepEqual(runCheck({ cwd, baseSha, headSha }).modifiedPackages, ['@example/from', '@example/to']);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test('discovers workspace packages with pnpm without treating other YAML lists as packages', () => {

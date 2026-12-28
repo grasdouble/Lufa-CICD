@@ -18,8 +18,7 @@ caller's workflow.
 
 When `check-agent-rules` is true, the action calls `sync-agents` in check mode
 before the quality commands. It does not modify the caller's branch. Stale
-`AGENTS.md` content fails the action. Publish `sync-agents-v1` before using
-`check-quality-v2` with this input enabled.
+`AGENTS.md` content fails the action.
 
 Lint, typecheck, and formatting commands run in that order. The caller should
 gate typechecking on its build step when generated types are required, and gate
@@ -38,8 +37,7 @@ project-specific tests on the caller's build step.
   workflow; do not construct them from pull request titles, branch names, or
   other untrusted data.
 - `sync-agents` reads shared rules from public `Lufa-Core`; it does not require
-  the internal agent package or a write token in check mode. Publish
-  `sync-agents-v1` before using `check-agent-rules: 'true'`.
+  the internal agent package or a write token in check mode.
 - The caller must grant `packages: read` and configure registry authentication
   when its dependency-install step downloads private GitHub Packages dependencies.
 - The caller owns checkout, triggers, runner, job permissions, timeout and

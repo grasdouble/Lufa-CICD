@@ -28,21 +28,21 @@ runs:
         mode: check
 
     - name: Lint packages
-      if: always() && inputs.lint-command != ''
+      if: ${{ !cancelled() && inputs.lint-command != '' }}
       shell: bash
       env:
         QUALITY_COMMAND: ${{ inputs.lint-command }}
       run: bash -e -o pipefail -c "$QUALITY_COMMAND"
 
     - name: Typecheck packages
-      if: always() && inputs.typecheck-command != ''
+      if: ${{ !cancelled() && inputs.typecheck-command != '' }}
       shell: bash
       env:
         QUALITY_COMMAND: ${{ inputs.typecheck-command }}
       run: bash -e -o pipefail -c "$QUALITY_COMMAND"
 
     - name: Check formatting
-      if: always() && inputs.format-command != ''
+      if: ${{ !cancelled() && inputs.format-command != '' }}
       shell: bash
       env:
         QUALITY_COMMAND: ${{ inputs.format-command }}

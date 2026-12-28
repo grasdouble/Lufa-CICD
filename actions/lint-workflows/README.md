@@ -29,7 +29,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: grasdouble/Lufa-CICD/actions/lint-workflows@lint-workflows-v1
@@ -40,5 +40,3 @@ jobs:
 The action exposes no inputs or outputs and fails if actionlint detects an error.
 It uses the calling repository's `.github/actionlint.yaml` configuration if
 present. It does not validate `action.yml` metadata as workflows.
-
-Before the first release, replace `@lint-workflows-v1` with a pushed catalogue commit SHA.

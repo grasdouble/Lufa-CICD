@@ -145,7 +145,8 @@ export function runCheck({
   if (!/^[0-9a-f]{7,64}$/i.test(baseSha) || !/^[0-9a-f]{7,64}$/i.test(headSha)) {
     throw new Error('Both base-sha and head-sha must be valid Git commit SHAs.');
   }
-  const changedFiles = execFileSync('git', ['diff', '--name-only', '-z', `${baseSha}...${headSha}`], {
+  // Without rename detection, a moved file is reported in both its source and destination packages.
+  const changedFiles = execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', `${baseSha}...${headSha}`], {
     cwd,
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,

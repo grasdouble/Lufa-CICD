@@ -1,5 +1,5 @@
 name: Changesets release
-description: Build packages, then create a version PR or publish with Changesets using the caller's preinstalled environment.
+description: Create a version PR or publish with Changesets, using the environment the caller installed and built.
 
 inputs:
   version-command:

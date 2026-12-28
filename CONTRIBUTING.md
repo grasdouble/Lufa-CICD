@@ -136,8 +136,9 @@ lockfile packages must come from the default registry, or from `@grasdouble`
 GitHub Packages, with an integrity hash. Other changes need human review. These
 checks do not recompute the dependency graph. The reviewer never checks out
 dependency branches or runs their code. Additional repositories
-require a reviewed workflow change defining their target, protections and
-dependency policy, not another copy of the key.
+require a reviewed [registry](scripts/dependabot-repositories.json) entry
+defining their target branch, required checks and dependency policy, not another
+copy of the key.
 
 On opted-in repositories, the reviewer adds `Human Review Needed` to an open,
 up-to-date Dependabot PR when all required checks pass, a review is still needed,

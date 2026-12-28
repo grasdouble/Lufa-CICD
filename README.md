@@ -17,7 +17,7 @@ triggers and calls the catalogue.
 | [`dependency-report`](actions/dependency-report/README.md) | `dependency-report-v1` | Generate a dependency report in the run summary and artifact |
 | [`sync-agents`](actions/sync-agents/README.md) | `sync-agents-v1` | Check or synchronize shared AGENTS.md rules |
 | [`ftp-deploy`](actions/ftp-deploy/README.md) | `ftp-deploy-v1` | Deploy a prepared directory over FTP or FTPS |
-| [`changesets-release`](actions/changesets-release/README.md) | `changesets-release-v2` | Build and release pnpm packages with Changesets |
+| [`changesets-release`](actions/changesets-release/README.md) | `changesets-release-v2` | Version and publish pnpm packages with Changesets |
 
 All components are **composite actions**, called from `jobs.<job>.steps`.
 The calling project controls its triggers, checkout, runner, matrix, permissions,
@@ -25,8 +25,8 @@ environment, timeout and concurrency. Each action is versioned independently.
 
 ## Quick start
 
-Once `setup-node-pnpm-v1` is published, create `.github/workflows/ci.yml` in a
-pnpm project with a `packageManager` field and `.tool-versions` file:
+Create `.github/workflows/ci.yml` in a pnpm project with a `packageManager` field
+and `.tool-versions` file:
 
 ```yaml
 name: CI
@@ -70,26 +70,28 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: grasdouble/Lufa-CICD/actions/lint-workflows@lint-workflows-v1
 ```
 
-Each major alias is created automatically after its first
-[release](docs/versioning.md). For a fixed version, use a tag such as
-`pr-comment-v1.2.3` or a full commit SHA. Before first publication, individual
-actions can be tested at a pushed SHA; nested action dependencies must also be
-available at the refs they declare.
+Each [release](docs/versioning.md) moves its action's major alias. For a fixed
+version, use an exact tag such as `pr-comment-v1.0.1` or a full commit SHA. An
+unreleased change can be tested at a pushed SHA; nested action dependencies must
+also be available at the refs they declare.
 
 ## Repository structure
 
 ```text
 .github/
-  dependabot.yml             # Third-party action updates
+  dependabot.yml             # npm tooling and third-party action updates
+  rulesets/                  # Branch and release tag protections
   workflows/
     ci.yml                   # Validation and per-action releases
     dependabot-changeset.yml # Add Changesets to Dependabot PRs
+    dependabot-merge.yml     # Shared merge of approved Dependabot PRs
+    dependabot-reviewer.yml  # Organization Dependabot approvals
 actions/
   lint-workflows/            # Workflow validation
   setup-node-pnpm/           # Node.js/pnpm and registry setup
@@ -103,12 +105,19 @@ actions/
   changesets-release/        # pnpm package release steps
 docs/
   versioning.md              # Releases and compatibility
+  dependabot-onboarding.md   # Enable Dependabot auto-merge in a repository
 scripts/
   action-packages.mjs        # Discover private action workspace packages
+  github-files.mjs           # GitHub tag and file access for releases
   publish-actions.mjs        # Exact Git tags and GitHub Releases
   sync-major-tags.mjs        # Stable per-action major aliases
+  dependabot_*.rb            # Dependabot approval and merge policy, with tests
+  dependabot-repositories.json # Repositories opted in to the policy
 .changeset/                  # Versioning configuration and release notes
 pnpm-workspace.yaml          # One private package per action
+.tool-versions               # Node.js version of the catalogue
+eslint.config.mjs            # JavaScript lint rules
+.prettierrc.json             # JavaScript format rules
 ```
 
 Each action directory contains its `action.yml`, README and private `package.json`.
