@@ -1,5 +1,11 @@
 # @grasdouble/cicd-setup-node-pnpm
 
+## 1.0.5
+
+### Patch Changes
+
+- ec88bcd: Dependency updates
+
 ## 1.0.4
 
 ### Patch Changes
