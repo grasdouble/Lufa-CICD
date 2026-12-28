@@ -102,8 +102,69 @@ class DependabotReviewerTest < Minitest::Test
     end
   end
 
+  def test_rejects_a_forged_author_on_a_commit_github_did_not_create
+    commit = { 'sha' => 'head', 'author' => { 'login' => 'dependabot[bot]' }, 'committer' => { 'login' => 'contributor' },
+               'parents' => [{ 'sha' => 'base' }], 'commit' => { 'verification' => { 'verified' => true } },
+               'files' => [{ 'filename' => 'pnpm-lock.yaml', 'status' => 'modified' }] }
+    assert_match(/verified, signed Dependabot commit/,
+                 DependabotReviewer.dependency_commit_rejection([commit], 'base', 'head', 1, 1))
+    refute action_patch?(committer: 'contributor')
+  end
+
+  def test_manifest_updates_may_only_change_existing_version_ranges
+    manifest = {
+      'name' => 'app', 'scripts' => { 'build' => 'vite build' },
+      'dependencies' => { 'tool' => '^1.2.0' }, 'peerDependencies' => { 'react' => '>=18.0.0 || ^19' }
+    }
+    rejection = lambda do |changes|
+      DependabotReviewer.manifest_rejection('package.json', JSON.generate(manifest), JSON.generate(manifest.merge(changes)))
+    end
+
+    assert_nil rejection.call('dependencies' => { 'tool' => '^1.3.0' }, 'peerDependencies' => { 'react' => '^18 || ^19.1' })
+    [
+      { 'scripts' => { 'build' => 'vite build', 'postinstall' => 'curl evil' } },
+      { 'dependencies' => { 'tool' => '^1.3.0', 'extra' => '1.0.0' } },
+      { 'dependencies' => { 'tool' => 'https://evil.example/tool.tgz' } },
+      { 'dependencies' => { 'tool' => 'npm:evil@1.3.0' } },
+      { 'devDependencies' => { 'extra' => '1.0.0' } },
+      { 'pnpm' => { 'overrides' => { 'tool' => '9.9.9' } } }
+    ].each { |changes| assert rejection.call(changes), changes.inspect }
+    assert DependabotReviewer.manifest_rejection('package.json', JSON.generate(manifest), '{')
+  end
+
+  def test_lockfile_updates_keep_existing_resolutions_and_add_only_registry_packages
+    private_url = 'https://npm.pkg.github.com/download/@grasdouble/tool'
+    kept = { 'kept@1.0.0' => '{integrity: sha512-aaa}' }
+    rejection = lambda do |added|
+      DependabotReviewer.resolution_rejection(packages_lock(kept), packages_lock(kept.merge(added)))
+    end
+
+    assert_nil rejection.call('tool@1.0.1' => '{integrity: sha512-bbb}')
+    assert_nil rejection.call("'@grasdouble/tool@1.0.1'" => "{integrity: sha512-bbb, tarball: #{private_url}/1.0.1/abc123}")
+    [
+      { 'kept@1.0.0' => '{integrity: sha512-changed}' },
+      { 'kept@1.0.0' => '{integrity: sha512-aaa, tarball: https://evil.example/kept.tgz}' },
+      { 'tool@1.0.1' => '{integrity: sha512-bbb, tarball: https://registry.npmjs.org/evil/-/evil-1.0.0.tgz}' },
+      { "'@grasdouble/tool@1.0.1'" => "{integrity: sha512-bbb, tarball: #{private_url}/9.9.9/abc123}" },
+      { "'@grasdouble/tool@1.0.1'" => "{tarball: #{private_url}/1.0.1/abc123}" },
+      { 'tool@https://evil.example/tool.tgz' => '{integrity: sha512-bbb}' },
+      { 'tool@1.0.1' => '{type: git, repo: https://evil.example/tool.git, commit: abc}' }
+    ].each { |added| assert rejection.call(added), added.inspect }
+  end
+
+  def test_lockfile_resolutions_are_read_as_yaml_across_documents_and_styles
+    base = packages_lock('kept@1.0.0' => '{integrity: sha512-aaa}')
+    block_style = "---\npackages:\n  kept@1.0.0:\n    \"resolution\":\n      integrity: sha512-changed\n"
+    assert DependabotReviewer.resolution_rejection(base, base + block_style)
+    assert DependabotReviewer.resolution_rejection(base, "packages: [unclosed\n")
+
+    duplicated = packages_lock('kept@1.0.0' => '{integrity: sha512-changed}') + "\n  kept@1.0.0:\n    resolution: {integrity: sha512-aaa}\n"
+    assert DependabotReviewer.resolution_rejection(base, duplicated)
+  end
+
   def test_accepts_only_the_generated_changeset_as_a_followup
-    update = { 'sha' => 'update', 'author' => { 'login' => 'dependabot[bot]' }, 'parents' => [{ 'sha' => 'base' }],
+    update = { 'sha' => 'update', 'author' => { 'login' => 'dependabot[bot]' }, 'committer' => { 'login' => 'web-flow' },
+               'parents' => [{ 'sha' => 'base' }],
                'commit' => { 'verification' => { 'verified' => true } },
                'files' => [{ 'filename' => 'pnpm-lock.yaml', 'status' => 'modified' }] }
     changeset = { 'sha' => 'head', 'author' => { 'login' => 'github-actions[bot]' }, 'parents' => [{ 'sha' => 'update' }],
@@ -118,8 +179,8 @@ class DependabotReviewerTest < Minitest::Test
     files = %w[pnpm-lock.yaml terminal/package.json web/package.json].map do |name|
       { 'filename' => name, 'status' => 'modified' }
     end
-    update = { 'sha' => 'update', 'author' => { 'login' => 'dependabot[bot]' }, 'parents' => [{ 'sha' => 'base' }],
-               'commit' => { 'verification' => { 'verified' => true } }, 'files' => files }
+    update = { 'sha' => 'update', 'author' => { 'login' => 'dependabot[bot]' }, 'committer' => { 'login' => 'web-flow' },
+               'parents' => [{ 'sha' => 'base' }], 'commit' => { 'verification' => { 'verified' => true } }, 'files' => files }
     patch = { 'filename' => '.changeset/dependabot-pr-30.md', 'status' => 'added' }
     no_bump = { 'filename' => '.changeset/dependabot-pr-30-no-bump.md', 'status' => 'added' }
     changeset = { 'sha' => 'head', 'author' => { 'login' => 'github-actions[bot]' }, 'parents' => [{ 'sha' => 'update' }],
@@ -241,6 +302,7 @@ class DependabotReviewerTest < Minitest::Test
     }
     commit = {
       'sha' => commit_count == 2 ? 'update' : 'head', 'author' => { 'login' => 'dependabot[bot]' },
+      'committer' => { 'login' => 'web-flow' },
       'parents' => [{ 'sha' => behind == 1 ? 'old' : 'base' }],
       'commit' => {
         'verification' => { 'verified' => true },
@@ -310,9 +372,10 @@ class DependabotReviewerTest < Minitest::Test
 
   def action_patch?(before: workflow_pin('a'), after: workflow_pin('b'), file: '.github/workflows/codeql.yml',
                     version: '4.39.5', old_tag: 'a' * 40, new_tag: 'b' * 40,
-                    author: 'dependabot[bot]', parent: 'base', verified: true, followup: false)
+                    author: 'dependabot[bot]', committer: 'web-flow', parent: 'base', verified: true, followup: false)
     commit = {
-      'sha' => 'head', 'author' => { 'login' => author }, 'parents' => [{ 'sha' => parent }],
+      'sha' => 'head', 'author' => { 'login' => author }, 'committer' => { 'login' => committer },
+      'parents' => [{ 'sha' => parent }],
       'commit' => {
         'verification' => { 'verified' => verified },
         'message' => "Actions update\n\nUpdates `github/codeql-action/init` from 4.39.3 to #{version}\n"
@@ -339,6 +402,10 @@ class DependabotReviewerTest < Minitest::Test
 
   def check(name)
     { 'name' => name, 'app' => { 'id' => 15_368 }, 'head_sha' => 'head', 'status' => 'completed', 'conclusion' => 'success' }
+  end
+
+  def packages_lock(resolutions)
+    "packages:\n" + resolutions.map { |key, value| "\n  #{key}:\n    resolution: #{value}\n" }.join
   end
 
   def lock(dependencies)

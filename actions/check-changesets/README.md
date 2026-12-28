@@ -80,4 +80,9 @@ Ignored paths do not mark a package as modified. A package still requires
 Changeset coverage when any other non-ignored file in that package changes.
 An empty Changeset (valid YAML frontmatter with no package entries) explicitly
 indicates that no package bump is needed and covers all modified packages in
-the checked commit range. Changesets naming packages cover only those packages.
+the checked commit range. Changesets naming packages cover only those packages,
+including entries with a `none` bump.
+
+The action fails on a changed Changeset it cannot read: missing or unterminated
+frontmatter, or an entry that is not `package: major|minor|patch|none`. No
+outputs or comment body are produced in that case.

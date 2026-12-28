@@ -39,14 +39,35 @@ names or other untrusted event data.
 
 ## Secrets and permissions
 
-Pass the release credential explicitly through `with`. The calling workflow
-sets up the registry before invoking this action:
+Use two different credentials:
 
-- `release-token`: authenticates Changesets PR, commit, tag and release operations.
+- `setup-node-pnpm` `github-token`: `${{ github.token }}`. It is exported as
+  `NODE_AUTH_TOKEN` to every later step, including dependency lifecycle scripts
+  and the build.
+- `release-token`: authenticates Changesets PR, commit, tag and release
+  operations. Pass it only to this action, never to `setup-node-pnpm`.
 
-The same credential can be passed to `setup-node-pnpm` for package installation
-and `release-token` for Changesets repository operations, or callers can use
-separate credentials.
+By default, the publish command uses the exported `github.token` for the
+registry, which requires each published package to grant this repository write
+access under **Manage Actions access**. If that is not the case, set
+`NODE_AUTH_TOKEN` in the `env` of this action's step, as in the example below.
+It overrides the exported token for this step only.
+
+This separation has limits:
+
+- Changesets Action exports `release-token` as `GITHUB_TOKEN` to
+  `version-command` and `publish-command`, so scripts run by those commands can
+  read it.
+- `github.token` carries the job permissions, so install and build code can use
+  them. Unlike a personal access token, it is limited to this repository and
+  expires with the job.
+- Steps of one job share a runner, so code run during install or build can
+  affect later steps.
+
+Installing with `github.token` requires read access to the private and internal
+packages the repository downloads. Check this before switching an existing
+workflow. Do not grant a public repository access to internal packages only to
+publish them; use the step-level `NODE_AUTH_TOKEN` instead.
 
 For the existing Grasdouble release configuration, the calling job grants `contents: write`, `packages: write`,
 `pull-requests: write`, `issues: read`, `checks: read` and `statuses: read`.
@@ -96,11 +117,14 @@ jobs:
           persist-credentials: false
       - uses: grasdouble/Lufa-CICD/actions/setup-node-pnpm@setup-node-pnpm-v1
         with:
-          github-token: ${{ secrets.LUFA_CI_SECRET_WRITE }}
+          github-token: ${{ github.token }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm all:build
       - uses: grasdouble/Lufa-CICD/actions/changesets-release@changesets-release-v2
         id: release
+        env:
+          # Omit when github.token can write every published package.
+          NODE_AUTH_TOKEN: ${{ secrets.LUFA_CI_SECRET_WRITE }}
         with:
           release-token: ${{ secrets.LUFA_CI_SECRET_WRITE }}
 ```

@@ -20,7 +20,8 @@ class DependabotMergeTest < Minitest::Test
       { reviewer: HUMAN }, { review_sha: 'earlier-head' }, { counted: false },
       { skipped_check: true }, { ref: 'refs/heads/feature' }, { strict: false },
       { fresh_reviews: false }, { latest_base: 'moved-base' }, { latest_head: 'moved-head' },
-      { manifest: 'docs/readme.md' }, { to_version: '5.0.0' }
+      { manifest: 'docs/readme.md' }, { to_version: '5.0.0' }, { committer: 'contributor' },
+      { head_scripts: { 'postinstall' => 'curl evil' } }, { head_integrity: 'sha512-changed' }
     ].each do |options|
       result, requests = run_candidate(**options)
       assert_nil result, options.inspect
@@ -38,7 +39,8 @@ class DependabotMergeTest < Minitest::Test
 
   def run_candidate(repository: KITIA, reviewer: APP, review_sha: 'head', counted: true,
                     skipped_check: false, ref: 'refs/heads/main', strict: true, fresh_reviews: true,
-                    latest_base: 'base', latest_head: 'head', manifest: 'terminal/package.json', to_version: '4.1.1')
+                    latest_base: 'base', latest_head: 'head', manifest: 'terminal/package.json', to_version: '4.1.1',
+                    committer: 'web-flow', head_scripts: {}, head_integrity: 'sha512-kept')
     policy = Policy::REPOSITORIES.fetch(repository)
     required_checks = policy.fetch('required_checks')
     requests = []
@@ -49,6 +51,7 @@ class DependabotMergeTest < Minitest::Test
     }
     commit = {
       'sha' => 'head', 'parents' => [{ 'sha' => 'base' }], 'author' => { 'login' => 'dependabot[bot]' },
+      'committer' => { 'login' => committer },
       'commit' => {
         'verification' => { 'verified' => true },
         'message' => "Update dependencies\n\n---\nupdated-dependencies:\n- dependency-name: tool\n  dependency-type: direct:development\n...\n"
@@ -98,13 +101,20 @@ class DependabotMergeTest < Minitest::Test
       end
     end
     lock = lambda do |_repo, sha|
-      "importers:\n  .:\n    devDependencies:\n      tool:\n        version: #{sha == 'base' ? '4.1.0' : to_version}\n"
+      "importers:\n  .:\n    devDependencies:\n      tool:\n        version: #{sha == 'base' ? '4.1.0' : to_version}\n" \
+        "packages:\n  kept@1.0.0:\n    resolution: {integrity: #{sha == 'base' ? 'sha512-kept' : head_integrity}}\n"
+    end
+    package_json = lambda do |_repo, _file, sha|
+      JSON.generate('scripts' => sha == 'base' ? {} : head_scripts,
+                    'devDependencies' => { 'tool' => sha == 'base' ? '4.1.0' : to_version })
     end
     result = nil
     Policy.stub(:api, api) do
       Policy.stub(:review_state, state) do
         Policy.stub(:raw_lock, lock) do
-          capture_io { result = DependabotMerge.run(repository, ref) }
+          Policy.stub(:raw_file, package_json) do
+            capture_io { result = DependabotMerge.run(repository, ref) }
+          end
         end
       end
     end

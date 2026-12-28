@@ -18,6 +18,12 @@ module DependabotReviewer
   DIRECT_TYPES = %w[direct:production direct:development].freeze
   VERSION = /\A(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\z/
   MANIFEST = %r{\A(?:packages/(?:[^/]+/)+)?package\.json\z}
+  RANGE_SECTIONS = (SECTIONS + %w[peerDependencies]).freeze
+  # Plain semver ranges only: no URL, path, git or `npm:` alias specifiers.
+  COMPARATOR = /(?:[~^]|[<>]=?|=)? *v?\d+(?:\.(?:\d+|x|\*)){0,2}/.freeze
+  RANGE = /\A#{COMPARATOR}(?:(?: *\|\| *| +)#{COMPARATOR})*\z/.freeze
+  REGISTRY_KEY = %r{\A((?:@[\w.~-]+/)?[\w.~-]+)@(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?)\z}.freeze
+  INTEGRITY = %r{\Asha(?:1|512)-[A-Za-z0-9+/]+=*\z}.freeze
 
   def self.protected?(rules, required_checks, fresh_reviews: false)
     return false if required_checks.empty?
@@ -65,7 +71,7 @@ module DependabotReviewer
     end
 
     update, changeset = commits
-    unless update.dig('author', 'login') == DEPENDABOT && update.dig('commit', 'verification', 'verified') == true
+    unless DependabotActions.signed_by_dependabot?(update)
       return 'The first commit must be a verified, signed Dependabot commit.'
     end
     return 'The Dependabot commit must be based directly on the current target branch.' unless update.fetch('parents').map { |parent| parent['sha'] } == [base]
@@ -104,11 +110,27 @@ module DependabotReviewer
     fragment && YAML.safe_load(fragment[1]).fetch('updated-dependencies', nil)
   end
 
+  def self.lock_documents(lock)
+    # libyaml before 0.2.5 rejects the plain tarball URLs pnpm writes in flow mappings.
+    quoted = lock.gsub(/^([ \t]+resolution: \{[^\n]*?tarball: )(https:[^,}'"\s]+)/, "\\1'\\2'")
+    # pnpm can emit multiple documents; `safe_load` alone would only read the first.
+    Psych.parse_stream(quoted).children.map do |document|
+      # Psych silently keeps the last duplicate, hiding the earlier value from these checks.
+      duplicated = document.grep(Psych::Nodes::Mapping).any? do |mapping|
+        keys = mapping.children.each_slice(2).map { |key, _| key.value if key.is_a?(Psych::Nodes::Scalar) }.compact
+        keys.uniq.length != keys.length
+      end
+      raise Psych::Exception, 'Duplicate mapping key.' if duplicated
+
+      stream = Psych::Nodes::Stream.new
+      stream.children << document
+      YAML.safe_load(stream.to_yaml)
+    end
+  end
+
   def self.direct_versions(lock)
-    # pnpm can emit multiple documents. Parse only the top-level importer blocks,
-    # not unrelated package records containing pnpm-specific registry URLs.
-    lock.scan(/^importers:[ \t]*\r?\n(?:[ \t][^\r\n]*(?:\r?\n|\z)|\r?\n)*/).each_with_object({}) do |block, versions|
-      YAML.safe_load(block).fetch('importers').each do |path, importer|
+    lock_documents(lock).each_with_object({}) do |document, versions|
+      document.fetch('importers', {}).each do |path, importer|
         SECTIONS.each do |section|
           importer.fetch(section, {}).each do |name, dependency|
             versions[[path, section, name]] = dependency.fetch('version').split('(', 2).first
@@ -116,6 +138,50 @@ module DependabotReviewer
         end
       end
     end
+  end
+
+  def self.manifest_rejection(path, before, after)
+    old_manifest, new_manifest = [before, after].map { |content| JSON.parse(content) }
+    only_ranges = (old_manifest.keys | new_manifest.keys).all? do |key|
+      old, new = old_manifest[key], new_manifest[key]
+      # Compare serialized values: key order is meaningful in fields such as `exports`.
+      next true if JSON.generate([old]) == JSON.generate([new])
+      next false unless RANGE_SECTIONS.include?(key) && old.is_a?(Hash) && new.is_a?(Hash) && old.keys.sort == new.keys.sort
+
+      new.all? { |name, range| range == old[name] || (range.is_a?(String) && RANGE.match?(range)) }
+    end
+    "`#{path}` changes more than the version ranges of existing dependencies." unless only_ranges
+  rescue JSON::ParserError
+    "`#{path}` could not be parsed as JSON."
+  end
+
+  def self.resolutions(lock)
+    lock_documents(lock).each_with_object({}) do |document, entries|
+      document.fetch('packages', {}).each { |key, package| (entries[key] ||= []) << package['resolution'] }
+    end
+  end
+
+  # New entries must resolve by name and version from a registry, verified by integrity.
+  def self.registry_resolution?(key, resolution)
+    package = REGISTRY_KEY.match(key)
+    return false unless package && resolution.is_a?(Hash) && INTEGRITY.match?(resolution['integrity'].to_s)
+    return true if resolution.keys == ['integrity']
+
+    name, version = package.captures
+    resolution.keys.sort == %w[integrity tarball] && name.start_with?('@grasdouble/') &&
+      resolution['tarball'].to_s.match?(%r{\Ahttps://npm\.pkg\.github\.com/download/#{Regexp.escape(name)}/#{Regexp.escape(version)}/\h+\z})
+  end
+
+  def self.resolution_rejection(parent_lock, head_lock)
+    before = resolutions(parent_lock)
+    resolutions(head_lock).each do |key, values|
+      (values - before.fetch(key, [])).each do |resolution|
+        return "The lockfile changes how `#{key}` is resolved." if before.key?(key) || !registry_resolution?(key, resolution)
+      end
+    end
+    nil
+  rescue Psych::Exception
+    'The lockfile could not be parsed as YAML.'
   end
 
   def self.version_rejection(updates, parent_lock, head_lock)
@@ -242,7 +308,19 @@ module DependabotReviewer
     reason = dependency_commit_rejection(commits, base, sha, number, changed_files,
                                          extra_manifests: policy.fetch('extra_manifests', []),
                                          no_bump_manifests: policy.fetch('no_bump_manifests', []))
-    reason || version_rejection(metadata(commits.first), raw_lock(repository, base), raw_lock(repository, sha))
+    return reason if reason
+
+    commits.first.fetch('files').each do |file|
+      path = file.fetch('filename')
+      next if path == 'pnpm-lock.yaml'
+
+      reason = manifest_rejection(path, raw_file(repository, path, base), raw_file(repository, path, sha))
+      return reason if reason
+    end
+    parent_lock = raw_lock(repository, base)
+    head_lock = raw_lock(repository, sha)
+    # Resolutions first: it reports unreadable lockfiles before versions are compared.
+    resolution_rejection(parent_lock, head_lock) || version_rejection(metadata(commits.first), parent_lock, head_lock)
   end
 
   def self.approve(repository, number, policy)

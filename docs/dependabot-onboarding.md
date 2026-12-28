@@ -35,7 +35,11 @@ reviewer App key. If the generator receives a token but the push returns `403`,
 check the token's repository access, permissions, and organization approval.
 
 The reviewer accepts one signed Dependabot commit on the current base and, if
-present, one bot-generated Changeset commit. Do not push unrelated generated
+present, one bot-generated Changeset commit. Specifiers other than plain semver
+ranges (such as `npm:` aliases or URLs) and packages from other registries need
+human review; see the
+[reviewer checks](../CONTRIBUTING.md#run-the-central-dependabot-reviewer).
+Do not push unrelated generated
 files or manual changes onto branches intended for auto-merge. Use
 `release-packages` if only selected workspaces should receive version bumps;
 Kitia's web workspace is an example. Generated commits include `[dependabot skip]`

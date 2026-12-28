@@ -33,6 +33,10 @@ The temporary registry configuration references `${NODE_AUTH_TOKEN}` instead of
 embedding the credential. The action does not overwrite the caller's `~/.npmrc`.
 Do not upload the runner's environment files as artifacts.
 
+`NODE_AUTH_TOKEN` is visible to every later step of the job, including dependency
+lifecycle scripts and builds. Pass `github.token` or a token limited to package
+access, never a release or repository write token.
+
 ## Example
 
 ```yaml

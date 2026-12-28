@@ -7,18 +7,21 @@ import { fileURLToPath } from 'node:url';
 
 const changesetName = /^[A-Za-z0-9@][A-Za-z0-9@._/-]*$/;
 
-export function parseChangesetPackages(content) {
-  const lines = content.replace(/^\uFEFF/, '').split(/\r?\n/);
-  if (lines[0]?.trim() !== '---') return new Set();
-  const end = lines.indexOf('---', 1);
-  if (end < 0) throw new Error('Changeset has unterminated YAML frontmatter.');
+// Unrecognized content must fail: skipping an entry would turn the file into an
+// empty declaration, which covers every modified package.
+export function parseChangesetPackages(content, source = 'Changeset') {
+  const lines = content.trimStart().split(/\r?\n/);
+  if (lines[0].trim() !== '---') throw new Error(`${source}: missing YAML frontmatter.`);
+  const end = lines.findIndex((line, index) => index > 0 && line.trim() === '---');
+  if (end < 0) throw new Error(`${source}: unterminated YAML frontmatter.`);
 
   const packages = new Set();
   for (const line of lines.slice(1, end)) {
-    const match = /^\s*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s:#]+))\s*:\s*(patch|minor|major)\s*(?:#.*)?$/.exec(line);
-    if (!match) continue;
+    if (/^\s*(?:#.*)?$/.test(line)) continue;
+    const match = /^\s*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s:#]+))\s*:\s*(["']?)(?:patch|minor|major|none)\4\s*(?:#.*)?$/.exec(line);
+    if (!match) throw new Error(`${source}: unrecognized frontmatter line: ${line.trim()}`);
     const name = match[1] ?? match[2] ?? match[3];
-    if (!changesetName.test(name)) throw new Error(`Invalid Changesets package name: ${name}`);
+    if (!changesetName.test(name)) throw new Error(`${source}: invalid Changesets package name: ${name}`);
     packages.add(name);
   }
   return packages;
@@ -76,7 +79,7 @@ export function checkChangesets({ mode = 'workspace', workspaces, changedFiles, 
   let hasEmptyChangeset = false;
   for (const changeset of changesetFiles) {
     if (!changeset.content || changeset.path === '.changeset/README.md') continue;
-    const packages = parseChangesetPackages(changeset.content);
+    const packages = parseChangesetPackages(changeset.content, changeset.path);
     if (packages.size === 0) hasEmptyChangeset = true;
     for (const name of packages) {
       if (packageNames.has(name)) coveredPackages.add(name);

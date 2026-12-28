@@ -91,6 +91,36 @@ test('parses quoted Changesets package names and ignores frontmatter metadata', 
   assert.deepEqual([...parseChangesetPackages(content)].sort(), ['@example/one', '@example/three', '@example/two']);
 });
 
+test('a none bump covers only the package it names', () => {
+  const result = checkChangesets({
+    workspaces: [workspace('@example/a', 'packages/a'), workspace('@example/b', 'packages/b')],
+    changedFiles: ['packages/a/index.js', 'packages/b/index.js'],
+    changesetFiles: [{ path: '.changeset/a.md', content: '---\n"@example/a": none\n---\n\nchore: no release.\n' }],
+  });
+  assert.deepEqual(result.coveredPackages, ['@example/a']);
+  assert.deepEqual(result.missingPackages, ['@example/b']);
+});
+
+test('rejects a malformed Changeset instead of treating it as an empty no-bump declaration', () => {
+  for (const content of [
+    '---\n"@example/a": pach\n---\n\ntypo\n',
+    '---\n"@example/a" patch\n---\n\nmissing colon\n',
+    '---\n"@example/a": "patch\n---\n\nunbalanced quote\n',
+    'A note without frontmatter.\n',
+  ]) {
+    assert.throws(() => checkChangesets({
+      workspaces: [workspace('@example/a', 'packages/a')],
+      changedFiles: ['packages/a/index.js'],
+      changesetFiles: [{ path: '.changeset/broken.md', content }],
+    }), /\.changeset\/broken\.md/, JSON.stringify(content));
+  }
+});
+
+test('accepts the YAML forms that Changesets itself accepts', () => {
+  const content = '\n---\n# release notes\n\n"@example/one": "minor"\n@example/two: \'patch\' # quoted bump\n--- \n\nx\n';
+  assert.deepEqual([...parseChangesetPackages(content)].sort(), ['@example/one', '@example/two']);
+});
+
 test('only changed Changeset files provide coverage; deleted files do not', () => {
   const workspaces = [workspace('@example/pkg', 'packages/pkg')];
   const result = checkChangesets({

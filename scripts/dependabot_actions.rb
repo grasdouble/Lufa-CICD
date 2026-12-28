@@ -12,8 +12,7 @@ module DependabotActions
     return 'GitHub Actions updates require exactly one signed Dependabot commit.' unless commits.length == 1
 
     commit = commits.first
-    unless commit['sha'] == head && commit.dig('author', 'login') == 'dependabot[bot]' &&
-           commit.dig('commit', 'verification', 'verified') == true && commit.fetch('parents').map { |parent| parent['sha'] } == [base]
+    unless commit['sha'] == head && signed_by_dependabot?(commit) && commit.fetch('parents').map { |parent| parent['sha'] } == [base]
       return 'The reviewed revision must be a verified, signed Dependabot commit directly on the current target branch.'
     end
 
@@ -55,6 +54,13 @@ module DependabotActions
     nil
   rescue Psych::SyntaxError
     'A workflow could not be parsed as YAML.'
+  end
+
+  # `verified` only proves the committer's signature, and anyone can set the author.
+  # Real Dependabot commits are created and signed by GitHub (`web-flow`).
+  def self.signed_by_dependabot?(commit)
+    commit.dig('author', 'login') == 'dependabot[bot]' && commit.dig('committer', 'login') == 'web-flow' &&
+      commit.dig('commit', 'verification', 'verified') == true
   end
 
   def self.patch_versions(message)
