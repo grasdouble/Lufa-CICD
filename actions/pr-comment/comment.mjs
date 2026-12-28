@@ -23,9 +23,7 @@ export async function upsertComment({
     issue_number: issueNumber,
     per_page: 100,
   });
-  const existing = comments.find(
-    (comment) => comment.user?.login === author && comment.body?.includes(marker)
-  );
+  const existing = comments.find((comment) => comment.user?.login === author && comment.body?.includes(marker));
 
   if (existing) {
     await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body: content });

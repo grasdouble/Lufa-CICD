@@ -4,11 +4,13 @@ import { join } from 'node:path';
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 export function validateAction(action) {
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(action.component)
-    || action.path !== `actions/${action.component}`
-    || action.name !== `@grasdouble/cicd-${action.component}`
-    || action.private !== true
-    || !versionPattern.test(action.version)) {
+  if (
+    !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(action.component) ||
+    action.path !== `actions/${action.component}` ||
+    action.name !== `@grasdouble/cicd-${action.component}` ||
+    action.private !== true ||
+    !versionPattern.test(action.version)
+  ) {
     throw new Error(`Invalid private action package: ${action.path}`);
   }
 }

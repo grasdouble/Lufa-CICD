@@ -6,7 +6,10 @@ function changelogEntry(changelog, version) {
   const start = lines.findIndex((line) => line.trim() === `## ${version}`);
   if (start === -1) throw new Error(`Missing changelog entry for ${version}`);
   const next = lines.findIndex((line, index) => index > start && /^## /.test(line));
-  const body = lines.slice(start + 1, next === -1 ? undefined : next).join('\n').trim();
+  const body = lines
+    .slice(start + 1, next === -1 ? undefined : next)
+    .join('\n')
+    .trim();
   if (!body) throw new Error(`Empty changelog entry for ${version}`);
   return body;
 }
@@ -24,7 +27,9 @@ export async function publishActions({ github, owner, repo, sha, actions }) {
     const existingRelease = await optionalResource(() => github.rest.repos.getReleaseByTag({ owner, repo, tag }));
     if (existingRelease && !existingSha) throw new Error(`Published release has a missing exact tag: ${tag}`);
     const target = existingSha ?? sha;
-    const pkg = JSON.parse(await readFileAtRef({ github, owner, repo, path: `${action.path}/package.json`, ref: target }));
+    const pkg = JSON.parse(
+      await readFileAtRef({ github, owner, repo, path: `${action.path}/package.json`, ref: target }),
+    );
     if (pkg.name !== action.name || pkg.version !== action.version || pkg.private !== true) {
       throw new Error(`Action metadata mismatch at ${tag}`);
     }
@@ -45,8 +50,15 @@ export async function publishActions({ github, owner, repo, sha, actions }) {
   for (const { tag, target, prerelease, body, createTag } of planned) {
     if (createTag) await github.rest.git.createRef({ owner, repo, ref: `refs/tags/${tag}`, sha: target });
     await github.rest.repos.createRelease({
-      owner, repo, tag_name: tag, name: tag, target_commitish: target, body,
-      draft: false, prerelease, make_latest: 'false',
+      owner,
+      repo,
+      tag_name: tag,
+      name: tag,
+      target_commitish: target,
+      body,
+      draft: false,
+      prerelease,
+      make_latest: 'false',
     });
     confirmedTags.push(tag);
   }

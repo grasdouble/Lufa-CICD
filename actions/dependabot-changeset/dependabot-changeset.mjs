@@ -65,14 +65,22 @@ function readChangedFiles(cwd, baseSha, headSha) {
     cwd,
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
-  }).split('\0').filter(Boolean);
+  })
+    .split('\0')
+    .filter(Boolean);
 }
 
 function isLegacyGeneratedChangeset(content) {
   const lines = content.replace(/^\uFEFF/, '').split(/\r?\n/);
   if (lines[0]?.trim() !== '---') return false;
   const end = lines.indexOf('---', 1);
-  return end >= 0 && lines.slice(end + 1).join('\n').trim() === 'Dependency updates';
+  return (
+    end >= 0 &&
+    lines
+      .slice(end + 1)
+      .join('\n')
+      .trim() === 'Dependency updates'
+  );
 }
 
 function writeOutput(name, value) {
@@ -99,12 +107,11 @@ function commitAndPush({ cwd, paths, headBranch, githubToken }) {
     if (error.status !== 1) throw error;
   }
 
-  execFileSync('git', [
-    'commit',
-    '-m', 'chore: add changeset for Dependabot update',
-    '-m', '[dependabot skip]',
-    '--', ...paths,
-  ], { cwd, stdio: 'inherit' });
+  execFileSync(
+    'git',
+    ['commit', '-m', 'chore: add changeset for Dependabot update', '-m', '[dependabot skip]', '--', ...paths],
+    { cwd, stdio: 'inherit' },
+  );
 
   const authorization = Buffer.from(`x-access-token:${githubToken}`, 'utf8').toString('base64');
   const env = {
@@ -151,9 +158,7 @@ export function runDependabotChangeset({
       throw new Error(`Unknown release workspace package: ${name}`);
     }
   }
-  const changesetFile = affectedPackages.length > 0
-    ? `.changeset/dependabot-pr-${pullRequestNumber}.md`
-    : '';
+  const changesetFile = affectedPackages.length > 0 ? `.changeset/dependabot-pr-${pullRequestNumber}.md` : '';
 
   if (affectedPackages.length === 0) {
     return {

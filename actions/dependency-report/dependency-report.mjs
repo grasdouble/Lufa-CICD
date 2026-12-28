@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+// eslint-disable-next-line no-control-regex -- ANSI sequences start with the ESC control character.
 const ansiEscape = /\u001b\[[0-?]*[ -/]*[@-~]/g;
 
 export function runPnpmOutdated(cwd, spawn = spawnSync) {
@@ -18,20 +19,15 @@ export function runPnpmOutdated(cwd, spawn = spawnSync) {
   if (result.status === 0 || (result.status === 1 && stdout.trim())) return stdout;
 
   const details = (result.stderr || stdout).trim();
-  throw new Error(`pnpm outdated -r failed with exit code ${result.status ?? 'unknown'}${details ? `: ${details}` : ''}`);
+  throw new Error(
+    `pnpm outdated -r failed with exit code ${result.status ?? 'unknown'}${details ? `: ${details}` : ''}`,
+  );
 }
 
 export function formatReport(stdout) {
   const report = stdout.replace(ansiEscape, '').trim();
   if (!report) return '# Outdated Dependencies Report\n\nNo outdated dependencies.\n';
-  return [
-    '# Outdated Dependencies Report',
-    '',
-    '```text',
-    report,
-    '```',
-    '',
-  ].join('\n');
+  return ['# Outdated Dependencies Report', '', '```text', report, '```', ''].join('\n');
 }
 
 export function writeDependencyReport({ cwd, runnerTemp, summaryFile, runCommand = runPnpmOutdated }) {

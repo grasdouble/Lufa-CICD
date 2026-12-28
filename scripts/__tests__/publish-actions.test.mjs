@@ -3,8 +3,11 @@ import { test } from 'node:test';
 import { publishActions } from '../publish-actions.mjs';
 
 const action = {
-  path: 'actions/pr-comment', component: 'pr-comment',
-  name: '@grasdouble/cicd-pr-comment', version: '1.2.0', private: true,
+  path: 'actions/pr-comment',
+  component: 'pr-comment',
+  name: '@grasdouble/cicd-pr-comment',
+  version: '1.2.0',
+  private: true,
 };
 const missing = () => Object.assign(new Error('Not found'), { status: 404 });
 const manifest = (version = '1.2.0') => JSON.stringify({ name: action.name, private: true, version });
@@ -12,37 +15,39 @@ const notes = '# Action\n\n## 1.2.0\n\n### Patch Changes\n\n- fix: handle pagina
 
 function client({ refs = {}, releases = {}, files = {}, tags = {}, compare = {} } = {}) {
   const writes = [];
-  const github = { rest: {
-    git: {
-      getRef: async ({ ref }) => {
-        if (!refs[ref]) throw missing();
-        return { data: { object: refs[ref] } };
+  const github = {
+    rest: {
+      git: {
+        getRef: async ({ ref }) => {
+          if (!refs[ref]) throw missing();
+          return { data: { object: refs[ref] } };
+        },
+        getTag: async ({ tag_sha }) => ({ data: { object: tags[tag_sha] } }),
+        createRef: async (request) => {
+          writes.push(['tag', request]);
+          refs[request.ref.replace(/^refs\//, '')] = { type: 'commit', sha: request.sha };
+        },
       },
-      getTag: async ({ tag_sha }) => ({ data: { object: tags[tag_sha] } }),
-      createRef: async (request) => {
-        writes.push(['tag', request]);
-        refs[request.ref.replace(/^refs\//, '')] = { type: 'commit', sha: request.sha };
+      repos: {
+        compareCommitsWithBasehead: async ({ basehead }) => ({
+          data: { status: compare[basehead.split('...')[0]] ?? 'ahead' },
+        }),
+        getContent: async ({ path, ref }) => {
+          const content = files[`${path}@${ref}`];
+          if (content === undefined) throw missing();
+          return { data: { type: 'file', encoding: 'base64', content: Buffer.from(content).toString('base64') } };
+        },
+        getReleaseByTag: async ({ tag }) => {
+          if (!releases[tag]) throw missing();
+          return { data: releases[tag] };
+        },
+        createRelease: async (request) => {
+          writes.push(['release', request]);
+          releases[request.tag_name] = request;
+        },
       },
     },
-    repos: {
-      compareCommitsWithBasehead: async ({ basehead }) => (
-        { data: { status: compare[basehead.split('...')[0]] ?? 'ahead' } }
-      ),
-      getContent: async ({ path, ref }) => {
-        const content = files[`${path}@${ref}`];
-        if (content === undefined) throw missing();
-        return { data: { type: 'file', encoding: 'base64', content: Buffer.from(content).toString('base64') } };
-      },
-      getReleaseByTag: async ({ tag }) => {
-        if (!releases[tag]) throw missing();
-        return { data: releases[tag] };
-      },
-      createRelease: async (request) => {
-        writes.push(['release', request]);
-        releases[request.tag_name] = request;
-      },
-    },
-  } };
+  };
   return { github, writes, refs, releases };
 }
 
@@ -58,11 +63,20 @@ test('publishes a component-prefixed tag at the validated SHA and only its relea
   await run(github);
   assert.deepEqual(writes, [
     ['tag', { owner: 'example', repo: 'catalogue', ref: 'refs/tags/pr-comment-v1.2.0', sha: 'validated-main' }],
-    ['release', {
-      owner: 'example', repo: 'catalogue', tag_name: 'pr-comment-v1.2.0', name: 'pr-comment-v1.2.0',
-      target_commitish: 'validated-main', body: '### Patch Changes\n\n- fix: handle pagination.',
-      draft: false, prerelease: false, make_latest: 'false',
-    }],
+    [
+      'release',
+      {
+        owner: 'example',
+        repo: 'catalogue',
+        tag_name: 'pr-comment-v1.2.0',
+        name: 'pr-comment-v1.2.0',
+        target_commitish: 'validated-main',
+        body: '### Patch Changes\n\n- fix: handle pagination.',
+        draft: false,
+        prerelease: false,
+        make_latest: 'false',
+      },
+    ],
   ]);
 });
 
@@ -137,7 +151,9 @@ test('marks prereleases without treating them as stable releases', async () => {
 
 test('never treats permission errors as a missing release', async () => {
   const { github, writes } = client({ files: filesAt('validated-main') });
-  github.rest.repos.getReleaseByTag = async () => { throw Object.assign(new Error('Forbidden'), { status: 403 }); };
+  github.rest.repos.getReleaseByTag = async () => {
+    throw Object.assign(new Error('Forbidden'), { status: 403 });
+  };
   await assert.rejects(run(github), /Forbidden/);
   assert.deepEqual(writes, []);
 });

@@ -23,7 +23,10 @@ export async function syncMajorTags({ github, owner, repo, components, confirmed
 
   const releases = await github.paginate(github.rest.repos.listReleases, { owner, repo, per_page: 100 });
   const latest = new Map();
-  for (const release of [...releases, ...confirmedTags.map((tag_name) => ({ tag_name, draft: false, prerelease: false }))]) {
+  for (const release of [
+    ...releases,
+    ...confirmedTags.map((tag_name) => ({ tag_name, draft: false, prerelease: false })),
+  ]) {
     if (release.draft || release.prerelease) continue;
     for (const [component, path] of paths) {
       const prefix = `${component}-v`;
@@ -39,7 +42,9 @@ export async function syncMajorTags({ github, owner, repo, components, confirmed
   }
 
   async function readVersion(path, sha) {
-    const { version } = JSON.parse(await readFileAtRef({ github, owner, repo, path: `${path}/package.json`, ref: sha }));
+    const { version } = JSON.parse(
+      await readFileAtRef({ github, owner, repo, path: `${path}/package.json`, ref: sha }),
+    );
     if (!stableVersion.test(version)) throw new Error(`Invalid stable version: ${path}@${sha}`);
     return version;
   }
@@ -48,7 +53,7 @@ export async function syncMajorTags({ github, owner, repo, components, confirmed
   const updates = [];
   for (const [alias, { path, version, tag }] of latest) {
     const sha = await resolveTag({ github, owner, repo, tag });
-    if (await readVersion(path, sha) !== version) throw new Error(`Release version mismatch: ${tag}`);
+    if ((await readVersion(path, sha)) !== version) throw new Error(`Release version mismatch: ${tag}`);
     const currentSha = await resolveTag({ github, owner, repo, tag: alias, optional: true });
     if (sha === currentSha) continue;
     await assertReachableFromMain({ github, owner, repo, sha, tag });

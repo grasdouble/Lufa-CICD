@@ -14,45 +14,43 @@ function git(cwd, args) {
 }
 
 test('maps changed package manifests to workspace packages and ignores the root manifest', () => {
-  assert.deepEqual(getAffectedPackages({
-    workspaces: [
-      workspace('@example/root', '.'),
-      workspace('@example/parent', 'packages/parent'),
-      workspace('@example/child', 'packages/parent/child'),
-    ],
-    changedFiles: [
-      'package.json',
-      'packages/parent/package.json',
-      'packages/parent/child/package.json',
-      'packages/parent/child/deep/package.json',
-      'README.md',
-    ],
-  }), ['@example/child', '@example/parent']);
+  assert.deepEqual(
+    getAffectedPackages({
+      workspaces: [
+        workspace('@example/root', '.'),
+        workspace('@example/parent', 'packages/parent'),
+        workspace('@example/child', 'packages/parent/child'),
+      ],
+      changedFiles: [
+        'package.json',
+        'packages/parent/package.json',
+        'packages/parent/child/package.json',
+        'packages/parent/child/deep/package.json',
+        'README.md',
+      ],
+    }),
+    ['@example/child', '@example/parent'],
+  );
 });
 
 test('maps changed composite action metadata to its workspace package', () => {
-  assert.deepEqual(getAffectedPackages({
-    workspaces: [
-      workspace('@grasdouble/cicd-ftp-deploy', 'actions/ftp-deploy'),
-      workspace('@grasdouble/cicd-pr-comment', 'actions/pr-comment'),
-    ],
-    changedFiles: [
-      'actions/ftp-deploy/action.yml',
-      'actions/pr-comment/README.md',
-    ],
-  }), ['@grasdouble/cicd-ftp-deploy']);
+  assert.deepEqual(
+    getAffectedPackages({
+      workspaces: [
+        workspace('@grasdouble/cicd-ftp-deploy', 'actions/ftp-deploy'),
+        workspace('@grasdouble/cicd-pr-comment', 'actions/pr-comment'),
+      ],
+      changedFiles: ['actions/ftp-deploy/action.yml', 'actions/pr-comment/README.md'],
+    }),
+    ['@grasdouble/cicd-ftp-deploy'],
+  );
 });
 
 test('builds deterministic patch Changeset content with sorted package names', () => {
-  assert.equal(buildChangeset(['@example/z', '@example/a']), [
-    '---',
-    '"@example/a": patch',
-    '"@example/z": patch',
-    '---',
-    '',
-    'Dependency updates',
-    '',
-  ].join('\n'));
+  assert.equal(
+    buildChangeset(['@example/z', '@example/a']),
+    ['---', '"@example/a": patch', '"@example/z": patch', '---', '', 'Dependency updates', ''].join('\n'),
+  );
 });
 
 test('builds a valid no-bump Changeset with a custom body', () => {
@@ -74,35 +72,43 @@ test('covers a mixed workspace update with one patch and one no-bump Changeset i
     git(cwd, ['config', 'user.email', 'test@example.com']);
     writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: '@example/root', private: true }));
     writeFileSync(join(cwd, 'pnpm-workspace.yaml'), 'packages:\n  - packages/*\n');
-    writeFileSync(join(cwd, 'packages', 'example', 'package.json'), JSON.stringify({
-      name: '@example/package',
-      version: '1.0.0',
-      dependencies: { dependency: '^1.0.0' },
-    }));
+    writeFileSync(
+      join(cwd, 'packages', 'example', 'package.json'),
+      JSON.stringify({
+        name: '@example/package',
+        version: '1.0.0',
+        dependencies: { dependency: '^1.0.0' },
+      }),
+    );
     const webManifest = join(cwd, 'packages', 'web', 'package.json');
-    writeFileSync(webManifest, JSON.stringify({ name: '@example/web', private: true, dependencies: { dependency: '^1.0.0' } }));
+    writeFileSync(
+      webManifest,
+      JSON.stringify({ name: '@example/web', private: true, dependencies: { dependency: '^1.0.0' } }),
+    );
     execFileSync('git', ['-C', cwd, 'add', '.']);
     execFileSync('git', ['-C', cwd, 'commit', '-m', 'base'], { stdio: 'ignore' });
     const baseSha = git(cwd, ['rev-parse', 'HEAD']);
     execFileSync('git', ['-C', cwd, 'remote', 'add', 'origin', remote]);
     execFileSync('git', ['-C', cwd, 'push', '-u', 'origin', branch], { stdio: 'ignore' });
 
-    writeFileSync(join(cwd, 'packages', 'example', 'package.json'), JSON.stringify({
-      name: '@example/package',
-      version: '1.0.0',
-      dependencies: { dependency: '^2.0.0' },
-    }));
-    writeFileSync(webManifest, JSON.stringify({ name: '@example/web', private: true, dependencies: { dependency: '^2.0.0' } }));
+    writeFileSync(
+      join(cwd, 'packages', 'example', 'package.json'),
+      JSON.stringify({
+        name: '@example/package',
+        version: '1.0.0',
+        dependencies: { dependency: '^2.0.0' },
+      }),
+    );
+    writeFileSync(
+      webManifest,
+      JSON.stringify({ name: '@example/web', private: true, dependencies: { dependency: '^2.0.0' } }),
+    );
     mkdirSync(join(cwd, '.changeset'), { recursive: true });
     const legacyFile = '.changeset/dependabot-1720000000.md';
-    writeFileSync(join(cwd, legacyFile), [
-      '---',
-      '"@example/package": patch',
-      '---',
-      '',
-      'Dependency updates',
-      '',
-    ].join('\n'));
+    writeFileSync(
+      join(cwd, legacyFile),
+      ['---', '"@example/package": patch', '---', '', 'Dependency updates', ''].join('\n'),
+    );
     execFileSync('git', ['-C', cwd, 'add', '.']);
     execFileSync('git', ['-C', cwd, 'commit', '-m', 'update dependency'], { stdio: 'ignore' });
     const headSha = git(cwd, ['rev-parse', 'HEAD']);

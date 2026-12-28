@@ -18,9 +18,14 @@ function fixture(t, versions, changeset) {
   symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'), 'dir');
   for (const [name, version] of Object.entries(versions)) {
     mkdirSync(join(dir, 'actions', name), { recursive: true });
-    writeFileSync(join(dir, 'actions', name, 'package.json'), JSON.stringify({
-      name: `@grasdouble/cicd-${name}`, version, private: true,
-    }));
+    writeFileSync(
+      join(dir, 'actions', name, 'package.json'),
+      JSON.stringify({
+        name: `@grasdouble/cicd-${name}`,
+        version,
+        private: true,
+      }),
+    );
   }
   writeFileSync(join(dir, '.changeset/update-actions.md'), changeset);
   return dir;
@@ -28,13 +33,18 @@ function fixture(t, versions, changeset) {
 
 function version(dir) {
   execFileSync(process.execPath, [join(root, 'node_modules/@changesets/cli/bin.js'), 'version'], {
-    cwd: dir, encoding: 'utf8', env: { ...process.env, CI: 'true' },
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, CI: 'true' },
   });
 }
 
 test('Changesets bumps only the explicitly selected private action and generates its changelog', (t) => {
-  const dir = fixture(t, { 'pr-comment': '1.0.0', 'ftp-deploy': '2.0.0' },
-    '---\n"@grasdouble/cicd-pr-comment": patch\n---\n\nfix: handle paginated comments.\n');
+  const dir = fixture(
+    t,
+    { 'pr-comment': '1.0.0', 'ftp-deploy': '2.0.0' },
+    '---\n"@grasdouble/cicd-pr-comment": patch\n---\n\nfix: handle paginated comments.\n',
+  );
   version(dir);
   const manifest = (name) => JSON.parse(readFileSync(join(dir, 'actions', name, 'package.json'), 'utf8'));
   assert.equal(manifest('pr-comment').version, '1.0.1');

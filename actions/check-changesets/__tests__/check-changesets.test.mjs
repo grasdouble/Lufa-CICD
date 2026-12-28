@@ -3,7 +3,13 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { buildComment, checkChangesets, parseChangesetPackages, readWorkspaces, runCheck } from '../check-changesets.mjs';
+import {
+  buildComment,
+  checkChangesets,
+  parseChangesetPackages,
+  readWorkspaces,
+  runCheck,
+} from '../check-changesets.mjs';
 
 test('skips coverage when requested and defaults to checking coverage', () => {
   const inputs = {
@@ -108,16 +114,22 @@ test('rejects a malformed Changeset instead of treating it as an empty no-bump d
     '---\n"@example/a": "patch\n---\n\nunbalanced quote\n',
     'A note without frontmatter.\n',
   ]) {
-    assert.throws(() => checkChangesets({
-      workspaces: [workspace('@example/a', 'packages/a')],
-      changedFiles: ['packages/a/index.js'],
-      changesetFiles: [{ path: '.changeset/broken.md', content }],
-    }), /\.changeset\/broken\.md/, JSON.stringify(content));
+    assert.throws(
+      () =>
+        checkChangesets({
+          workspaces: [workspace('@example/a', 'packages/a')],
+          changedFiles: ['packages/a/index.js'],
+          changesetFiles: [{ path: '.changeset/broken.md', content }],
+        }),
+      /\.changeset\/broken\.md/,
+      JSON.stringify(content),
+    );
   }
 });
 
 test('accepts the YAML forms that Changesets itself accepts', () => {
-  const content = '\n---\n# release notes\n\n"@example/one": "minor"\n@example/two: \'patch\' # quoted bump\n--- \n\nx\n';
+  const content =
+    '\n---\n# release notes\n\n"@example/one": "minor"\n@example/two: \'patch\' # quoted bump\n--- \n\nx\n';
   assert.deepEqual([...parseChangesetPackages(content)].sort(), ['@example/one', '@example/two']);
 });
 
@@ -149,9 +161,14 @@ test('optionally ignores Markdown and AsciiDoc files, but still checks manifests
   };
   assert.deepEqual(checkChangesets(args).missingPackages, ['@example/pkg']);
   assert.deepEqual(checkChangesets({ ...args, ignoreMarkdown: true }).modifiedPackages, []);
-  assert.deepEqual(checkChangesets({
-    ...args, ignoreMarkdown: true, changedFiles: ['packages/pkg/package.json'],
-  }).missingPackages, ['@example/pkg']);
+  assert.deepEqual(
+    checkChangesets({
+      ...args,
+      ignoreMarkdown: true,
+      changedFiles: ['packages/pkg/package.json'],
+    }).missingPackages,
+    ['@example/pkg'],
+  );
 });
 
 test('ignores configured changed-path globs without exempting mixed package changes', () => {
@@ -162,9 +179,13 @@ test('ignores configured changed-path globs without exempting mixed package chan
     ignorePatterns: ['packages/*/test/**'],
   };
   assert.deepEqual(checkChangesets(args).missingPackages, ['@example/pkg']);
-  assert.deepEqual(checkChangesets({
-    ...args, changedFiles: ['packages/pkg/test/unit.test.ts'],
-  }).modifiedPackages, []);
+  assert.deepEqual(
+    checkChangesets({
+      ...args,
+      changedFiles: ['packages/pkg/test/unit.test.ts'],
+    }).modifiedPackages,
+    [],
+  );
 });
 
 test('ignores files outside workspace packages and deduplicates packages', () => {
@@ -178,21 +199,27 @@ test('ignores files outside workspace packages and deduplicates packages', () =>
 });
 
 test('returns a valid success result when no package source files changed', () => {
-  assert.deepEqual(checkChangesets({
-    workspaces: [workspace('@example/pkg', 'packages/pkg')],
-    changedFiles: ['README.md', '.github/workflows/ci.yml'],
-    changesetFiles: [],
-    ignoreMarkdown: true,
-  }), { modifiedPackages: [], coveredPackages: [], missingPackages: [], passed: true });
+  assert.deepEqual(
+    checkChangesets({
+      workspaces: [workspace('@example/pkg', 'packages/pkg')],
+      changedFiles: ['README.md', '.github/workflows/ci.yml'],
+      changesetFiles: [],
+      ignoreMarkdown: true,
+    }),
+    { modifiedPackages: [], coveredPackages: [], missingPackages: [], passed: true },
+  );
 });
 
 test('builds a no-changeset-needed comment when no workspace package changed', () => {
-  assert.equal(buildComment({ modifiedPackages: [], missingPackages: [] }), [
-    '<!-- changeset-validation-comment -->',
-    '## ✅ No Changeset Needed',
-    '',
-    'No packages were modified in this PR. No changeset is required.',
-  ].join('\n'));
+  assert.equal(
+    buildComment({ modifiedPackages: [], missingPackages: [] }),
+    [
+      '<!-- changeset-validation-comment -->',
+      '## ✅ No Changeset Needed',
+      '',
+      'No packages were modified in this PR. No changeset is required.',
+    ].join('\n'),
+  );
 });
 
 test('builds a failure comment without terminal formatting codes', () => {
@@ -201,39 +228,43 @@ test('builds a failure comment without terminal formatting codes', () => {
     missingPackages: ['@example/missing'],
   });
 
-  assert.equal(comment, [
-    '<!-- changeset-validation-comment -->',
-    '## ⚠️ Changeset Validation Failed',
-    '',
-    'The following packages have been modified but are **not included in any changeset**:',
-    '',
-    '- `@example/missing`',
-    '',
-    '### What you need to do:',
-    '',
-    '1. Run `pnpm changeset` to create a new changeset',
-    '2. Select the modified packages that need version bumps',
-    '3. Choose the appropriate version bump (major, minor, or patch)',
-    '4. Write a clear description of the changes',
-    '5. Commit the generated changeset file',
-    '',
-    '### All modified packages:',
-    '',
-    '- ✅ `@example/covered`',
-    '- ❌ `@example/missing`',
-    '',
-    '### Why is this important?',
-    '',
-    'Changesets ensure that:',
-    '- All package changes are properly versioned',
-    '- Changelogs are automatically generated',
-    '- Dependent packages are updated correctly',
-    '- Release notes are comprehensive',
-    '',
-    '### Need help?',
-    '',
-    '- [Changesets documentation](https://github.com/changesets/changesets)',
-  ].join('\n'));
+  assert.equal(
+    comment,
+    [
+      '<!-- changeset-validation-comment -->',
+      '## ⚠️ Changeset Validation Failed',
+      '',
+      'The following packages have been modified but are **not included in any changeset**:',
+      '',
+      '- `@example/missing`',
+      '',
+      '### What you need to do:',
+      '',
+      '1. Run `pnpm changeset` to create a new changeset',
+      '2. Select the modified packages that need version bumps',
+      '3. Choose the appropriate version bump (major, minor, or patch)',
+      '4. Write a clear description of the changes',
+      '5. Commit the generated changeset file',
+      '',
+      '### All modified packages:',
+      '',
+      '- ✅ `@example/covered`',
+      '- ❌ `@example/missing`',
+      '',
+      '### Why is this important?',
+      '',
+      'Changesets ensure that:',
+      '- All package changes are properly versioned',
+      '- Changelogs are automatically generated',
+      '- Dependent packages are updated correctly',
+      '- Release notes are comprehensive',
+      '',
+      '### Need help?',
+      '',
+      '- [Changesets documentation](https://github.com/changesets/changesets)',
+    ].join('\n'),
+  );
+  // eslint-disable-next-line no-control-regex -- ANSI sequences start with the ESC control character.
   assert.doesNotMatch(comment, /\u001b\[[0-9;]*m/);
 });
 
@@ -243,17 +274,20 @@ test('builds a success comment listing all modified workspace packages', () => {
     missingPackages: [],
   });
 
-  assert.equal(comment, [
-    '<!-- changeset-validation-comment -->',
-    '## ✅ Changeset Validation Passed',
-    '',
-    'All modified packages are included in changesets. Great job!',
-    '',
-    '### Modified packages:',
-    '',
-    '- ✅ `@example/one`',
-    '- ✅ `@example/two`',
-  ].join('\n'));
+  assert.equal(
+    comment,
+    [
+      '<!-- changeset-validation-comment -->',
+      '## ✅ Changeset Validation Passed',
+      '',
+      'All modified packages are included in changesets. Great job!',
+      '',
+      '### Modified packages:',
+      '',
+      '- ✅ `@example/one`',
+      '- ✅ `@example/two`',
+    ].join('\n'),
+  );
 });
 
 test('discovers workspace packages with pnpm without treating other YAML lists as packages', () => {
@@ -261,23 +295,30 @@ test('discovers workspace packages with pnpm without treating other YAML lists a
   try {
     mkdirSync(join(cwd, 'packages', 'real-package'), { recursive: true });
     writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: '@example/root', private: true }));
-    writeFileSync(join(cwd, 'packages', 'real-package', 'package.json'), JSON.stringify({
-      name: '@example/real-package',
-      version: '1.0.0',
-    }));
-    writeFileSync(join(cwd, 'pnpm-workspace.yaml'), [
-      'packages:',
-      '  - packages/*',
-      'minimumReleaseAgeExclude:',
-      "  - '@example/*'",
-      'publicHoistPattern:',
-      "  - '@example/tool'",
-      '',
-    ].join('\n'));
+    writeFileSync(
+      join(cwd, 'packages', 'real-package', 'package.json'),
+      JSON.stringify({
+        name: '@example/real-package',
+        version: '1.0.0',
+      }),
+    );
+    writeFileSync(
+      join(cwd, 'pnpm-workspace.yaml'),
+      [
+        'packages:',
+        '  - packages/*',
+        'minimumReleaseAgeExclude:',
+        "  - '@example/*'",
+        'publicHoistPattern:',
+        "  - '@example/tool'",
+        '',
+      ].join('\n'),
+    );
 
-    assert.deepEqual(readWorkspaces(cwd).filter(({ path }) => path !== '.'), [
-      { name: '@example/real-package', path: 'packages/real-package' },
-    ]);
+    assert.deepEqual(
+      readWorkspaces(cwd).filter(({ path }) => path !== '.'),
+      [{ name: '@example/real-package', path: 'packages/real-package' }],
+    );
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

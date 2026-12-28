@@ -29,10 +29,13 @@ function client({ releases = [], refs = {}, versions = {}, tags = {}, compare = 
           assert.ok(path.endsWith('/package.json'));
           const version = versions[`${path}@${ref}`];
           if (!version) throw missing();
-          return { data: {
-            type: 'file', encoding: 'base64',
-            content: Buffer.from(JSON.stringify({ version: version.trim() })).toString('base64'),
-          } };
+          return {
+            data: {
+              type: 'file',
+              encoding: 'base64',
+              content: Buffer.from(JSON.stringify({ version: version.trim() })).toString('base64'),
+            },
+          };
         },
       },
       git: {
@@ -57,7 +60,8 @@ function client({ releases = [], refs = {}, versions = {}, tags = {}, compare = 
 
 const release = (tag_name, extra = {}) => ({ tag_name, draft: false, prerelease: false, ...extra });
 const commit = (sha) => ({ type: 'commit', sha });
-const run = (github, confirmedTags = []) => syncMajorTags({ github, owner: 'example', repo: 'catalogue', components, confirmedTags });
+const run = (github, confirmedTags = []) =>
+  syncMajorTags({ github, owner: 'example', repo: 'catalogue', components, confirmedTags });
 
 test('creates an alias for a confirmed release before it appears in the releases listing', async () => {
   const { github, writes } = client({
@@ -65,9 +69,17 @@ test('creates an alias for a confirmed release before it appears in the releases
     versions: { 'actions/setup-node-pnpm/package.json@setup-sha': '1.0.0' },
   });
   await run(github, ['setup-node-pnpm-v1.0.0']);
-  assert.deepEqual(writes, [['create', {
-    owner: 'example', repo: 'catalogue', ref: 'refs/tags/setup-node-pnpm-v1', sha: 'setup-sha',
-  }]]);
+  assert.deepEqual(writes, [
+    [
+      'create',
+      {
+        owner: 'example',
+        repo: 'catalogue',
+        ref: 'refs/tags/setup-node-pnpm-v1',
+        sha: 'setup-sha',
+      },
+    ],
+  ]);
 });
 
 test('a confirmed older version cannot displace a newer version visible in the releases listing', async () => {
@@ -77,9 +89,17 @@ test('a confirmed older version cannot displace a newer version visible in the r
     versions: { 'actions/pr-comment/package.json@new': '1.2.0' },
   });
   await run(github, ['pr-comment-v1.0.0']);
-  assert.deepEqual(writes, [['create', {
-    owner: 'example', repo: 'catalogue', ref: 'refs/tags/pr-comment-v1', sha: 'new',
-  }]]);
+  assert.deepEqual(writes, [
+    [
+      'create',
+      {
+        owner: 'example',
+        repo: 'catalogue',
+        ref: 'refs/tags/pr-comment-v1',
+        sha: 'new',
+      },
+    ],
+  ]);
 });
 
 test('confirmed drafts and prereleases cannot create a stable major alias', async () => {
@@ -113,16 +133,23 @@ test('publishes separate aliases using exact tag commits, including annotated ta
 test('chooses the highest stable version per major, regardless of release order', async () => {
   const { github, writes } = client({
     releases: [
-      release('pr-comment-v1.9.0'), release('pr-comment-v2.0.0'), release('pr-comment-v1.10.0'),
+      release('pr-comment-v1.9.0'),
+      release('pr-comment-v2.0.0'),
+      release('pr-comment-v1.10.0'),
       release('pr-comment-v3.0.0', { draft: true }),
       release('pr-comment-v4.0.0', { prerelease: true }),
-      release('pr-comment-v5.0.0-rc.1'), release('other-v1.0.0'), release('v1.0.0'),
+      release('pr-comment-v5.0.0-rc.1'),
+      release('other-v1.0.0'),
+      release('v1.0.0'),
     ],
     refs: { 'tags/pr-comment-v1.10.0': commit('v1'), 'tags/pr-comment-v2.0.0': commit('v2') },
     versions: { 'actions/pr-comment/package.json@v1': '1.10.0', 'actions/pr-comment/package.json@v2': '2.0.0' },
   });
   await run(github);
-  assert.deepEqual(writes.map(([, { ref }]) => ref), ['refs/tags/pr-comment-v1', 'refs/tags/pr-comment-v2']);
+  assert.deepEqual(
+    writes.map(([, { ref }]) => ref),
+    ['refs/tags/pr-comment-v1', 'refs/tags/pr-comment-v2'],
+  );
 });
 
 test('reconciles already published releases on retries and is idempotent', async () => {
@@ -133,9 +160,18 @@ test('reconciles already published releases on retries and is idempotent', async
   });
   await run(github);
   await run(github);
-  assert.deepEqual(writes, [['update', {
-    owner: 'example', repo: 'catalogue', ref: 'tags/pr-comment-v1', sha: 'new', force: true,
-  }]]);
+  assert.deepEqual(writes, [
+    [
+      'update',
+      {
+        owner: 'example',
+        repo: 'catalogue',
+        ref: 'tags/pr-comment-v1',
+        sha: 'new',
+        force: true,
+      },
+    ],
+  ]);
 });
 
 test('never rolls an alias back if its release is missing from the API results', async () => {
@@ -204,7 +240,9 @@ test('accepts a release on the current head of main', async () => {
 
 test('does not interpret permission failures as missing tags', async () => {
   const { github, writes } = client({ releases: [release('pr-comment-v1.2.0')] });
-  github.rest.git.getRef = async () => { throw Object.assign(new Error('Forbidden'), { status: 403 }); };
+  github.rest.git.getRef = async () => {
+    throw Object.assign(new Error('Forbidden'), { status: 403 });
+  };
   await assert.rejects(run(github), /Forbidden/);
   assert.deepEqual(writes, []);
 });
@@ -213,7 +251,16 @@ test('does nothing before the first release and rejects ambiguous component name
   const { github, writes } = client();
   await run(github);
   assert.deepEqual(writes, []);
-  await assert.rejects(syncMajorTags({ github, owner: 'example', repo: 'catalogue', components: {
-    'actions/one': { component: 'same' }, 'actions/two': { component: 'same' },
-  } }), /duplicate/i);
+  await assert.rejects(
+    syncMajorTags({
+      github,
+      owner: 'example',
+      repo: 'catalogue',
+      components: {
+        'actions/one': { component: 'same' },
+        'actions/two': { component: 'same' },
+      },
+    }),
+    /duplicate/i,
+  );
 });

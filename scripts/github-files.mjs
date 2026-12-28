@@ -11,7 +11,12 @@ export async function optionalResource(request) {
 
 // Any `contents: write` token can create an exact tag and its release, on any commit.
 export async function assertReachableFromMain({ github, owner, repo, sha, tag }) {
-  const { data } = await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead: `${sha}...main`, per_page: 1 });
+  const { data } = await github.rest.repos.compareCommitsWithBasehead({
+    owner,
+    repo,
+    basehead: `${sha}...main`,
+    per_page: 1,
+  });
   if (data.status !== 'ahead' && data.status !== 'identical') {
     throw new Error(`Release commit is not reachable from main: ${tag} (${sha})`);
   }
@@ -34,7 +39,9 @@ export async function resolveTag({ github, owner, repo, tag, optional = false })
   while (object.type === 'tag') {
     if (seen.has(object.sha) || seen.size >= 10) throw new Error(`Invalid annotated tag chain: ${tag}`);
     seen.add(object.sha);
-    ({ data: { object } } = await github.rest.git.getTag({ owner, repo, tag_sha: object.sha }));
+    ({
+      data: { object },
+    } = await github.rest.git.getTag({ owner, repo, tag_sha: object.sha }));
   }
   if (object.type !== 'commit') throw new Error(`Tag does not reference a commit: ${tag}`);
   return object.sha;

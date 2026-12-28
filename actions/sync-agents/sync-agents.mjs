@@ -1,6 +1,6 @@
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { isAbsolute, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
@@ -16,9 +16,7 @@ export function buildSharedBlock(sharedContent, version) {
 
 export function injectSharedBlock(agentsContent, sharedContent, version) {
   const beginIndex = agentsContent.indexOf(beginMarker);
-  const endIndex = beginIndex === -1
-    ? -1
-    : agentsContent.indexOf(endMarker, beginIndex + beginMarker.length);
+  const endIndex = beginIndex === -1 ? -1 : agentsContent.indexOf(endMarker, beginIndex + beginMarker.length);
   if (beginIndex === -1 || endIndex === -1) {
     throw new Error('AGENTS.md is missing the shared-rules markers.');
   }
@@ -50,7 +48,8 @@ export async function readSharedRules({ cwd, repository, fetchImpl = fetch }) {
     fetchImpl(`${sharedRulesUrl}/package.json`),
   ]);
   if (!rulesResponse.ok) throw new Error(`Could not read shared agent rules (${rulesResponse.status}).`);
-  if (!packageResponse.ok) throw new Error(`Could not read the shared agent package version (${packageResponse.status}).`);
+  if (!packageResponse.ok)
+    throw new Error(`Could not read the shared agent package version (${packageResponse.status}).`);
   const packageManifest = await packageResponse.json();
   if (typeof packageManifest.version !== 'string' || !packageManifest.version) {
     throw new Error('The shared agent package has no valid version.');
@@ -106,13 +105,15 @@ export async function syncAgents({
   if (mode === 'sync') {
     if (!headBranch || /[\r\n]/.test(headBranch)) throw new Error('head-branch must be a valid Git branch name.');
     runGit(cwd, ['check-ref-format', '--branch', headBranch]);
-    if (!githubToken || /[\r\n]/.test(githubToken)) throw new Error('sync mode requires a non-empty, single-line github-token.');
+    if (!githubToken || /[\r\n]/.test(githubToken))
+      throw new Error('sync mode requires a non-empty, single-line github-token.');
     if (runGit(cwd, ['status', '--porcelain'])) throw new Error('The checked out worktree must be clean.');
     const currentBranch = runGit(cwd, ['branch', '--show-current']);
-    if (currentBranch !== headBranch) throw new Error(`Checked out branch "${currentBranch}" does not match head-branch "${headBranch}".`);
+    if (currentBranch !== headBranch)
+      throw new Error(`Checked out branch "${currentBranch}" does not match head-branch "${headBranch}".`);
   }
 
-  const shared = source ?? await readSharedRules({ cwd, repository, fetchImpl });
+  const shared = source ?? (await readSharedRules({ cwd, repository, fetchImpl }));
   const agentsPath = resolve(cwd, 'AGENTS.md');
   const currentContent = readFileSync(agentsPath, 'utf8');
   const { updated, changed } = injectSharedBlock(currentContent, shared.sharedContent, shared.version);
@@ -143,8 +144,10 @@ async function main() {
   writeOutput('commit-sha', result.commitSha);
 
   if (mode === 'check' && result.changed) {
-    const message = 'AGENTS.md is out of date with the shared rules. Run the repository-supported sync command and commit the generated changes.';
-    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Shared agent rules are out of date\n\n${message}\n`);
+    const message =
+      'AGENTS.md is out of date with the shared rules. Run the repository-supported sync command and commit the generated changes.';
+    if (process.env.GITHUB_STEP_SUMMARY)
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Shared agent rules are out of date\n\n${message}\n`);
     throw new Error(message);
   }
   if (mode === 'sync' && result.changed) {

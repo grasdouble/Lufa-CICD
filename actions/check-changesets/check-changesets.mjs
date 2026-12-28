@@ -18,7 +18,8 @@ export function parseChangesetPackages(content, source = 'Changeset') {
   const packages = new Set();
   for (const line of lines.slice(1, end)) {
     if (/^\s*(?:#.*)?$/.test(line)) continue;
-    const match = /^\s*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s:#]+))\s*:\s*(["']?)(?:patch|minor|major|none)\4\s*(?:#.*)?$/.exec(line);
+    const match =
+      /^\s*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s:#]+))\s*:\s*(["']?)(?:patch|minor|major|none)\4\s*(?:#.*)?$/.exec(line);
     if (!match) throw new Error(`${source}: unrecognized frontmatter line: ${line.trim()}`);
     const name = match[1] ?? match[2] ?? match[3];
     if (!changesetName.test(name)) throw new Error(`${source}: invalid Changesets package name: ${name}`);
@@ -51,7 +52,15 @@ function normalizePath(path) {
   return normalized === '.' ? '' : normalized;
 }
 
-export function checkChangesets({ mode = 'workspace', workspaces, changedFiles, changesetFiles, ignoreMarkdown = false, ignorePatterns = [], skip = false }) {
+export function checkChangesets({
+  mode = 'workspace',
+  workspaces,
+  changedFiles,
+  changesetFiles,
+  ignoreMarkdown = false,
+  ignorePatterns = [],
+  skip = false,
+}) {
   if (skip) {
     return { modifiedPackages: [], coveredPackages: [], missingPackages: [], passed: true };
   }
@@ -60,9 +69,10 @@ export function checkChangesets({ mode = 'workspace', workspaces, changedFiles, 
     .filter(({ name, path }) => name && path !== undefined && path !== null)
     .map(({ name, path }) => ({ name, path: normalizePath(path) }))
     .sort((a, b) => b.path.length - a.path.length);
-  const applicablePackages = mode === 'simple'
-    ? packagesByPath.filter(({ path }) => path === '').slice(0, 1)
-    : packagesByPath.filter(({ path }) => path !== '');
+  const applicablePackages =
+    mode === 'simple'
+      ? packagesByPath.filter(({ path }) => path === '').slice(0, 1)
+      : packagesByPath.filter(({ path }) => path !== '');
   const packageNames = new Set(packagesByPath.map(({ name }) => name));
   const modifiedPackages = new Set();
 
@@ -70,8 +80,9 @@ export function checkChangesets({ mode = 'workspace', workspaces, changedFiles, 
     const file = normalizePath(changedFile);
     if (ignoreMarkdown && /\.(?:md|adoc)$/i.test(file)) continue;
     if (matchesIgnorePattern(file, ignorePatterns)) continue;
-    const workspace = applicablePackages.find(({ path }) => path && file.startsWith(`${path}/`))
-      ?? applicablePackages.find(({ path }) => path === '');
+    const workspace =
+      applicablePackages.find(({ path }) => path && file.startsWith(`${path}/`)) ??
+      applicablePackages.find(({ path }) => path === '');
     if (workspace) modifiedPackages.add(workspace.name);
   }
 
@@ -121,14 +132,26 @@ function writeOutput(name, value) {
   appendFileSync(process.env.GITHUB_OUTPUT, `${name}<<${delimiter}\n${content}\n${delimiter}\n`);
 }
 
-export function runCheck({ cwd, baseSha, headSha, mode = 'workspace', ignoreMarkdown, ignorePatterns = [], skip = false }) {
+export function runCheck({
+  cwd,
+  baseSha,
+  headSha,
+  mode = 'workspace',
+  ignoreMarkdown,
+  ignorePatterns = [],
+  skip = false,
+}) {
   if (skip) return { modifiedPackages: [], coveredPackages: [], missingPackages: [], passed: true };
   if (!/^[0-9a-f]{7,64}$/i.test(baseSha) || !/^[0-9a-f]{7,64}$/i.test(headSha)) {
     throw new Error('Both base-sha and head-sha must be valid Git commit SHAs.');
   }
   const changedFiles = execFileSync('git', ['diff', '--name-only', '-z', `${baseSha}...${headSha}`], {
-    cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
-  }).split('\0').filter(Boolean);
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+  })
+    .split('\0')
+    .filter(Boolean);
   const changesetPaths = changedFiles.filter((file) => file.startsWith('.changeset/') && file.endsWith('.md'));
   const changesetFiles = changesetPaths.map((path) => {
     try {
@@ -139,9 +162,10 @@ export function runCheck({ cwd, baseSha, headSha, mode = 'workspace', ignoreMark
     }
   });
 
-  const workspaces = mode === 'simple'
-    ? [{ name: JSON.parse(readFileSync(resolve(cwd, 'package.json'), 'utf8')).name, path: '.' }]
-    : readWorkspaces(cwd);
+  const workspaces =
+    mode === 'simple'
+      ? [{ name: JSON.parse(readFileSync(resolve(cwd, 'package.json'), 'utf8')).name, path: '.' }]
+      : readWorkspaces(cwd);
   return checkChangesets({ mode, workspaces, changedFiles, changesetFiles, ignoreMarkdown, ignorePatterns });
 }
 
@@ -193,9 +217,9 @@ export function buildComment({ modifiedPackages, missingPackages }) {
     '<!-- changeset-validation-comment -->',
     '## ✅ Changeset Validation Passed',
     '',
-      'All modified packages are included in changesets. Great job!',
-      '',
-      '### Modified packages:',
+    'All modified packages are included in changesets. Great job!',
+    '',
+    '### Modified packages:',
     '',
     ...modifiedPackages.map((name) => `- ✅ \`${name}\``),
   ].join('\n');
@@ -205,14 +229,19 @@ async function main() {
   const skip = process.env.SKIP === 'true';
   const result = runCheck({
     skip,
-    ...(skip ? {} : {
-      cwd: process.env.GITHUB_WORKSPACE ?? process.cwd(),
-      baseSha: process.env.BASE_SHA ?? '',
-      headSha: process.env.HEAD_SHA ?? '',
-      mode: process.env.MODE ?? 'workspace',
-      ignoreMarkdown: process.env.IGNORE_MARKDOWN === 'true',
-      ignorePatterns: (process.env.IGNORE_PATTERNS ?? '').split(/\r?\n/).map((pattern) => pattern.trim()).filter(Boolean),
-    }),
+    ...(skip
+      ? {}
+      : {
+          cwd: process.env.GITHUB_WORKSPACE ?? process.cwd(),
+          baseSha: process.env.BASE_SHA ?? '',
+          headSha: process.env.HEAD_SHA ?? '',
+          mode: process.env.MODE ?? 'workspace',
+          ignoreMarkdown: process.env.IGNORE_MARKDOWN === 'true',
+          ignorePatterns: (process.env.IGNORE_PATTERNS ?? '')
+            .split(/\r?\n/)
+            .map((pattern) => pattern.trim())
+            .filter(Boolean),
+        }),
   });
   writeOutput('modified-packages', result.modifiedPackages);
   writeOutput('covered-packages', result.coveredPackages);
