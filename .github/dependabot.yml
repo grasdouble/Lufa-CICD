@@ -1,5 +1,18 @@
 version: 2
 updates:
+  - package-ecosystem: npm
+    directory: /
+    ignore:
+      # changesets/action supports one CLI major; review both upgrades together.
+      - dependency-name: '@changesets/cli'
+        update-types:
+          - version-update:semver-major
+    schedule:
+      interval: weekly
+    groups:
+      tooling:
+        patterns:
+          - '*'
   - package-ecosystem: github-actions
     directories:
       - /

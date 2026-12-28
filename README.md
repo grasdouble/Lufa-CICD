@@ -138,7 +138,7 @@ checkout. Use a versioned remote reference to consume the catalogue, and
 - [Onboard a repository to Dependabot auto-merge](docs/dependabot-onboarding.md)
 
 Use `pnpm changeset` to choose which action versions to bump and describe the
-changes. CI validates its workflow, runs action and release-automation tests, and
+changes. CI validates its workflow, lints and tests actions and release automation, and
 smoke-tests the local Node.js/pnpm action. After validation on `main`, it publishes
 merged action versions and updates their major aliases, then uses Changesets to
 prepare the next version PR. Dependabot proposes weekly action updates. Changesets

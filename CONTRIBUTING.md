@@ -48,12 +48,17 @@ for the version. Document internal dependencies and review major upgrades.
 
 ## Validate a change
 
-Install dependencies with pnpm, then run action, publication and Changesets tests:
+Install dependencies with pnpm and have Ruby available, then run the JavaScript
+lint and format checks, the Node and Ruby tests, and the Changesets check:
 
 ```sh
+pnpm lint
+pnpm format:check
 pnpm test
 pnpm changeset status
 ```
+
+`pnpm format` applies the formatting.
 
 With [actionlint](https://github.com/rhysd/actionlint) installed:
 
@@ -70,12 +75,16 @@ docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
 
 CI uses the local `./actions/lint-workflows` action to validate workflows in the
 proposed commit and exercises `./actions/setup-node-pnpm` to check Node.js,
-pnpm and token-backed registry configuration. Publication tests mock the GitHub
-API; Changesets integration tests version temporary workspaces with the real CLI.
+pnpm and token-backed registry configuration. It also runs the local
+`check-quality` (with the catalogue lint and format checks), `check-changesets`,
+`dependabot-changeset` (without changes) and `dependency-report` actions. The
+`pr-comment`, `sync-agents`, `ftp-deploy` and `changesets-release` actions are not
+exercised through their `action.yml`. Publication tests mock the GitHub API;
+Changesets integration tests version temporary workspaces with the real CLI.
 Once checks pass on `main`, the release job publishes merged versions, reconciles
 major aliases, and creates or updates the Changesets version PR.
 
-CI installs public production tooling with `pnpm install --prod --frozen-lockfile
+The release job installs public production tooling with `pnpm install --prod --frozen-lockfile
 --ignore-scripts`; it does not require GitHub Packages access. The private shared
 agent package is fetched only when a maintainer explicitly runs `pnpm sync:agents`
 (`pnpm dlx`). If that command is invoked in a workflow, grant `packages: read` and

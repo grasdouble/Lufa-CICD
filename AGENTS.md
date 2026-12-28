@@ -335,7 +335,8 @@ Run checks from the repository root:
 | --- | --- |
 | Any files | `rtk git diff --check` |
 | Workflows | `rtk proxy actionlint` |
-| Action and release scripts | `rtk pnpm test` |
+| Action and release scripts, Dependabot policies | `rtk pnpm test` (Node and Ruby) |
+| JavaScript | `rtk pnpm lint` and `rtk pnpm format:check` |
 | Changesets | `rtk pnpm changeset status` |
 | Shared agent dependency | `rtk pnpm sync:agents` |
 

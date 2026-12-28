@@ -8,7 +8,7 @@
     "lint": "eslint .",
     "format": "prettier --write \"**/*.mjs\"",
     "format:check": "prettier --check \"**/*.mjs\"",
-    "test": "node --test actions/*/__tests__/*.test.mjs scripts/__tests__/*.test.mjs",
+    "test": "node --test actions/*/__tests__/*.test.mjs scripts/__tests__/*.test.mjs && ruby scripts/dependabot_reviewer_test.rb && ruby scripts/dependabot_merge_test.rb",
     "version:actions": "changeset version"
   },
   "packageManager": "pnpm@12.5.1",

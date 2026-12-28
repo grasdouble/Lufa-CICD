@@ -7,7 +7,10 @@ import { fileURLToPath } from 'node:url';
 const beginMarker = '<!-- BEGIN:AGENTS.shared -->';
 const endMarker = '<!-- END:AGENTS.shared -->';
 const coreRepository = 'grasdouble/Lufa-Core';
-const sharedRulesUrl = 'https://raw.githubusercontent.com/grasdouble/Lufa-Core/main/packages/config/agents';
+const coreUrl = 'https://github.com/grasdouble/Lufa-Core';
+const coreRawUrl = 'https://raw.githubusercontent.com/grasdouble/Lufa-Core';
+const releaseRefs = 'refs/tags/@grasdouble/lufa_config_agents@*';
+const releaseRef = /^([0-9a-f]{40})\trefs\/tags\/@grasdouble\/lufa_config_agents@(\d+\.\d+\.\d+)(?:\^\{\})?$/;
 
 export function buildSharedBlock(sharedContent, version) {
   const header = `${beginMarker}\n<!-- source: @grasdouble/lufa_config_agents@${version} — DO NOT EDIT this block manually, run \`pnpm sync:agents\` -->`;
@@ -34,7 +37,25 @@ function runGit(cwd, args, options = {}) {
   return typeof result === 'string' ? result.trim() : '';
 }
 
-export async function readSharedRules({ cwd, repository, fetchImpl = fetch }) {
+function listCoreReleaseTags() {
+  return runGit('.', ['ls-remote', '--tags', coreUrl, releaseRefs]);
+}
+
+// Consumers must match what `pnpm sync:agents` installs, not unreleased changes on Core `main`.
+function latestRelease(refs) {
+  let latest;
+  for (const line of refs.split('\n')) {
+    const match = releaseRef.exec(line);
+    if (!match) continue;
+    const [, sha, version] = match;
+    // An annotated tag's peeled `^{}` line follows it and replaces its object SHA.
+    if (!latest || version.localeCompare(latest.version, 'en', { numeric: true }) >= 0) latest = { sha, version };
+  }
+  if (!latest) throw new Error('Core has no released shared agent rules.');
+  return latest;
+}
+
+export async function readSharedRules({ cwd, repository, fetchImpl = fetch, listTags = listCoreReleaseTags }) {
   if (repository === coreRepository) {
     const agentsPackage = resolve(cwd, 'packages/config/agents');
     return {
@@ -43,21 +64,10 @@ export async function readSharedRules({ cwd, repository, fetchImpl = fetch }) {
     };
   }
 
-  const [rulesResponse, packageResponse] = await Promise.all([
-    fetchImpl(`${sharedRulesUrl}/AGENTS.shared.md`),
-    fetchImpl(`${sharedRulesUrl}/package.json`),
-  ]);
-  if (!rulesResponse.ok) throw new Error(`Could not read shared agent rules (${rulesResponse.status}).`);
-  if (!packageResponse.ok)
-    throw new Error(`Could not read the shared agent package version (${packageResponse.status}).`);
-  const packageManifest = await packageResponse.json();
-  if (typeof packageManifest.version !== 'string' || !packageManifest.version) {
-    throw new Error('The shared agent package has no valid version.');
-  }
-  return {
-    sharedContent: (await rulesResponse.text()).trimEnd(),
-    version: packageManifest.version,
-  };
+  const { sha, version } = latestRelease(listTags());
+  const response = await fetchImpl(`${coreRawUrl}/${sha}/packages/config/agents/AGENTS.shared.md`);
+  if (!response.ok) throw new Error(`Could not read shared agent rules (${response.status}).`);
+  return { sharedContent: (await response.text()).trimEnd(), version };
 }
 
 function commitAndPush({ cwd, headBranch, githubToken }) {

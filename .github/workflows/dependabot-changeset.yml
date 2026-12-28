@@ -28,14 +28,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # Released actions only: a local `./actions` reference would run the pull
+      # request's code, including unreviewed dependency bumps, with write access.
       - name: Set up Node.js and pnpm
-        uses: ./actions/setup-node-pnpm
+        uses: grasdouble/Lufa-CICD/actions/setup-node-pnpm@setup-node-pnpm-v1
         with:
-          node-version-file: actions/setup-node-pnpm/__tests__/fixtures/.tool-versions
           github-token: ${{ github.token }}
 
       - name: Add a Changeset for updated workspace packages
-        uses: ./actions/dependabot-changeset
+        uses: grasdouble/Lufa-CICD/actions/dependabot-changeset@dependabot-changeset-v1
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}

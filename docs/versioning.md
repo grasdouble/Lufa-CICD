@@ -70,8 +70,8 @@ Dependabot PRs that modify action dependencies as well.
 ## Automated lifecycle
 
 1. Merge action changes and their changesets into `main`.
-2. Catalogue CI validates workflows and Changesets, runs tests, and smoke-tests
-   the local setup action. The real CLI is tested in temporary workspaces.
+2. Catalogue CI validates workflows and Changesets, lints, runs tests, and
+   smoke-tests several local actions. The real CLI is tested in temporary workspaces.
 3. The release job publishes any versioned actions already present on the
    validated main commit, then reconciles their major aliases. Unversioned
    `0.0.0` packages and already-published versions produce no new releases.
@@ -185,9 +185,9 @@ Publish those releases before merging consumer references to their major aliases
 Ensure `setup-node-pnpm-v1` exists before invoking `changesets-release`.
 
 The catalogue's validation and publication use local actions and pinned third-party
-tools, so they can bootstrap before the first catalogue tags exist. CI installs
-only production tooling with the frozen pnpm lockfile; Changesets CLI is the root
-tooling dependency. The private agent configuration package is fetched on demand
+tools, so they can bootstrap before the first catalogue tags exist. The release
+job installs only production tooling (the Changesets CLI) with the frozen pnpm
+lockfile; the test job also installs the lint and format tooling. The private agent configuration package is fetched on demand
 only by the explicit `pnpm sync:agents` command.
 
 The consumer release workflow now calls `actions/changesets-release` inside a

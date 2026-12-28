@@ -41,7 +41,6 @@ jobs:
       - name: Exercise the local Node.js and pnpm action
         uses: ./actions/setup-node-pnpm
         with:
-          node-version-file: actions/setup-node-pnpm/__tests__/fixtures/.tool-versions
           github-token: ${{ github.token }}
       - name: Check pnpm and registry configuration
         run: |
@@ -56,8 +55,37 @@ jobs:
           assert.ok(config.includes('${NODE_AUTH_TOKEN}'));
           assert.ok(!config.includes(process.env.NODE_AUTH_TOKEN));
           JS
-      - name: Install public release tooling
-        run: pnpm install --prod --frozen-lockfile --ignore-scripts
+      - name: Install public tooling
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Exercise the local quality action with the catalogue lint and format checks
+        uses: ./actions/check-quality
+        with:
+          lint-command: pnpm lint
+          format-command: pnpm format:check
+      - name: Exercise the local Changeset coverage action
+        id: coverage
+        uses: ./actions/check-changesets
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha || github.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Check the coverage outputs
+        env:
+          PASSED: ${{ steps.coverage.outputs.passed }}
+          COMMENT_BODY: ${{ steps.coverage.outputs.comment-body }}
+        run: |
+          [[ "$PASSED" == 'true' || "$PASSED" == 'false' ]]
+          grep -q 'changeset-validation-comment' <<< "$COMMENT_BODY"
+      # Identical SHAs change no manifest, so the action must stop before committing or pushing.
+      - name: Exercise the local Dependabot Changeset action without changes
+        uses: ./actions/dependabot-changeset
+        with:
+          base-sha: ${{ github.sha }}
+          head-sha: ${{ github.sha }}
+          head-branch: main
+          pull-request-number: '1'
+          github-token: ${{ github.token }}
+      - name: Exercise the local dependency report action
+        uses: ./actions/dependency-report
       - name: Validate Changesets configuration and pending versions
         # The version PR has already consumed the changesets it applies.
         if: github.head_ref != 'changeset-release/main' && github.ref_name != 'changeset-release/main'
@@ -69,12 +97,8 @@ jobs:
           else
             pnpm changeset status --since="origin/$BASE_REF"
           fi
-      - name: Test action behavior and release automation
-        run: node --test actions/*/__tests__/*.test.mjs scripts/__tests__/*.test.mjs
-      - name: Test the organization Dependabot reviewer policy
-        run: ruby scripts/dependabot_reviewer_test.rb
-      - name: Test the shared Dependabot merge policy
-        run: ruby scripts/dependabot_merge_test.rb
+      - name: Test actions, release automation and Dependabot policies
+        run: pnpm test
 
   release-actions:
     name: Release actions
@@ -109,7 +133,6 @@ jobs:
         if: steps.revision.outputs.current == 'true'
         uses: ./actions/setup-node-pnpm
         with:
-          node-version-file: actions/setup-node-pnpm/__tests__/fixtures/.tool-versions
           github-token: ${{ github.token }}
 
       - name: Install public release tooling

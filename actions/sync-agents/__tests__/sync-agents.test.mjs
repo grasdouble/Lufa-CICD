@@ -48,25 +48,40 @@ function initRepo(temp) {
   return { cwd, remote, headBranch };
 }
 
-test('reads the public Core source rather than the private npm package for consumer repos', async () => {
+const tagLine = (digit, version) => `${digit.repeat(40)}\trefs/tags/@grasdouble/lufa_config_agents@${version}`;
+
+test('reads consumer rules from the latest released Core tag, not from unreleased main', async () => {
   const urls = [];
   const source = await readSharedRules({
     cwd: '.',
     repository: 'grasdouble/Lufa-Design-System',
+    // 1.10.0 is an annotated tag: its peeled line carries the commit.
+    listTags: () =>
+      [tagLine('a', '1.9.0'), tagLine('b', '1.10.0'), tagLine('c', '1.10.0^{}'), tagLine('d', '2.0.0-next.0')].join(
+        '\n',
+      ),
     fetchImpl: async (url) => {
       urls.push(url);
-      return url.endsWith('package.json')
-        ? { ok: true, status: 200, json: async () => ({ version: '1.2.3' }) }
-        : { ok: true, status: 200, text: async () => 'Shared rules\n' };
+      return { ok: true, status: 200, text: async () => 'Shared rules\n' };
     },
   });
 
-  assert.equal(source.version, '1.2.3');
-  assert.equal(source.sharedContent, 'Shared rules');
-  assert.deepEqual(urls.sort(), [
-    'https://raw.githubusercontent.com/grasdouble/Lufa-Core/main/packages/config/agents/AGENTS.shared.md',
-    'https://raw.githubusercontent.com/grasdouble/Lufa-Core/main/packages/config/agents/package.json',
+  assert.deepEqual(source, { sharedContent: 'Shared rules', version: '1.10.0' });
+  assert.deepEqual(urls, [
+    `https://raw.githubusercontent.com/grasdouble/Lufa-Core/${'c'.repeat(40)}/packages/config/agents/AGENTS.shared.md`,
   ]);
+});
+
+test('fails rather than falling back to main when Core has no released rules', async () => {
+  await assert.rejects(
+    readSharedRules({
+      cwd: '.',
+      repository: 'grasdouble/Lufa-Design-System',
+      listTags: () => '',
+      fetchImpl: async () => assert.fail('must not fetch'),
+    }),
+    /no released/i,
+  );
 });
 
 test('uses the local marker only when synchronizing the Core source repository', async () => {
