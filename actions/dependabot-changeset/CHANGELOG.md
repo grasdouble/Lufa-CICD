@@ -1,5 +1,11 @@
 # @grasdouble/cicd-dependabot-changeset
 
+## 1.2.2
+
+### Patch Changes
+
+- 6a0fd51: style: apply the catalogue lint and format rules, and test the setup action with the root Node.js version file.
+
 ## 1.2.1
 
 ### Patch Changes
