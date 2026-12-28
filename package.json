@@ -16,7 +16,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@changesets/cli": "3.0.3"
+    "@changesets/cli": "3.2.0"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
