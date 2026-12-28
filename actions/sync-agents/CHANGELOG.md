@@ -1,5 +1,11 @@
 # @grasdouble/cicd-sync-agents
 
+## 1.0.2
+
+### Patch Changes
+
+- 6a0fd51: fix: compare consumer agent rules with the latest released Core version instead of unreleased changes on `main`.
+
 ## 1.0.1
 
 ### Patch Changes
