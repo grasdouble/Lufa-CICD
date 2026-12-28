@@ -1,5 +1,11 @@
 # @grasdouble/cicd-changesets-release
 
+## 2.0.1
+
+### Patch Changes
+
+- 636d526: docs: keep the release token out of registry setup, dependency installation and builds.
+
 ## 2.0.0
 
 ### Major Changes
