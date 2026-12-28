@@ -111,13 +111,8 @@ The steps below configure the central service once.
    redundant copies of the key from repository or organization Actions secrets;
    the consumer never needs it.
 3. Publish the shared merge workflow and protect Lufa-CICD `main` before
-   enabling callers. Update an existing ruleset if already present; otherwise
-   create [the central ruleset](.github/rulesets/main.yml):
-
-   ```sh
-   ruby -rjson -ryaml -e 'puts JSON.generate(YAML.safe_load(File.read(ARGV.fetch(0))))' .github/rulesets/main.yml \
-     | gh api --method POST repos/grasdouble/Lufa-CICD/rulesets --input -
-   ```
+   enabling callers. Follow the [ruleset application guide](.github/rulesets/README.md)
+   to update the existing ruleset or create it if absent.
 
 4. Set the repository Actions variable `DEPENDABOT_REVIEWER_CLIENT_ID` in
    Lufa-CICD to the app's Client ID. No PR number is configured. Disable the
