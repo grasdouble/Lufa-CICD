@@ -1,5 +1,11 @@
 # @grasdouble/cicd-setup-node-pnpm
 
+## 1.0.3
+
+### Patch Changes
+
+- 636d526: docs: keep the release token out of registry setup, dependency installation and builds.
+
 ## 1.0.2
 
 ### Patch Changes

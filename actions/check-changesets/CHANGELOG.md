@@ -1,5 +1,11 @@
 # @grasdouble/cicd-check-changesets
 
+## 1.1.4
+
+### Patch Changes
+
+- 636d526: fix: fail on unreadable Changesets instead of treating them as empty declarations that cover every package, and limit `none` entries to the packages they name.
+
 ## 1.1.3
 
 ### Patch Changes
