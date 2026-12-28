@@ -1,5 +1,11 @@
 # @grasdouble/cicd-changesets-release
 
+## 2.0.2
+
+### Patch Changes
+
+- 7099037: docs: correct the release action description and refresh the workflow lint example.
+
 ## 2.0.1
 
 ### Patch Changes
