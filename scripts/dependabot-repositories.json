@@ -30,5 +30,10 @@
     "branch": "main",
     "required_checks": ["Check-lint", "Check-test", "validate-changesets"],
     "fresh_reviews": true
+  },
+  "grasdouble/GD_Home": {
+    "branch": "main",
+    "required_checks": ["Validate workflows", "Test and build"],
+    "fresh_reviews": true
   }
 }
